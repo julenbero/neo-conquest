@@ -144,10 +144,13 @@ export class VehicleSystem {
     return this.vehicle;
   }
 
-  /** Velocidad actual del vehículo en píxeles por segundo. */
+  /**
+   * Velocidad actual del vehículo en píxeles por segundo. Usa `Body.speed`,
+   * que conserva la magnitud previa a la separación durante una colisión.
+   */
   get speed(): number {
     const body = this.vehicle.body as Phaser.Physics.Arcade.Body | null;
-    return body ? body.velocity.length() : 0;
+    return body ? body.speed : 0;
   }
 
   update(delta: number): void {

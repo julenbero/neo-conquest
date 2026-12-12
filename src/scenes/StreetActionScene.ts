@@ -31,7 +31,7 @@ const DUMMY_BAR_HEIGHT = 5;
 const VEHICLE_RAM_MIN_SPEED = 180;
 const VEHICLE_RAM_INSTANT_SPEED = 320;
 const VEHICLE_RAM_DAMAGE_PER_SPEED = 0.5;
-const VEHICLE_RAM_COOLDOWN_MS = 400;
+const VEHICLE_RAM_COOLDOWN_MS = 250;
 
 const DUMMY_HIT_FLASH_MS = 70;
 /**
@@ -100,6 +100,11 @@ class DummyTarget extends Phaser.Physics.Arcade.Sprite {
       .setDepth(12);
   }
 
+  /** Indica si el dummy sigue vivo (activo y con HP). */
+  get isAlive(): boolean {
+    return this.active && this.hp > 0;
+  }
+
   /** Aplica daño, actualiza la barra y devuelve true si ha sido destruido. */
   applyDamage(amount: number): boolean {
     if (!this.active || !Number.isFinite(amount) || amount <= 0) {
@@ -107,6 +112,15 @@ class DummyTarget extends Phaser.Physics.Arcade.Sprite {
     }
 
     this.hp = Math.max(0, this.hp - amount);
+
+    // Mientras siga vivo, su cuerpo debe permanecer habilitado.
+    if (this.hp > 0) {
+      const body = this.body as Phaser.Physics.Arcade.StaticBody | null;
+      if (body) {
+        body.enable = true;
+      }
+    }
+
     const ratio = this.hp / this.maxHp;
 
     this.barFill.setScale(ratio, 1);
@@ -434,31 +448,61 @@ export class StreetActionScene extends Phaser.Scene {
     for (const position of positions) {
       const dummy = new DummyTarget(this, position.x, position.y);
       this.dummies.add(dummy);
+
+      // El StaticGroup crea el cuerpo al añadirlo: lo refrescamos y lo
+      // dejamos explícitamente habilitado mientras el dummy está vivo.
+      dummy.refreshBody();
+      const body = dummy.body as Phaser.Physics.Arcade.StaticBody | null;
+      if (body) {
+        body.enable = true;
+      }
     }
   }
 
-  /** Conecta las balas y el vehículo con los dummies. */
+  /** Conecta jugador, balas y vehículo con los dummies. */
   private connectDummyCollisions(): void {
     this.weaponSystem.registerTargetCollisions(this.dummies, (target) => {
       const dummy = target as DummyTarget;
       dummy.applyDamage(this.weaponSystem.config.damage);
     });
 
-    this.physics.add.overlap(
+    // El jugador a pie no puede atravesar ni caminar sobre un dummy vivo.
+    this.physics.add.collider(
+      this.player,
+      this.dummies,
+      undefined,
+      (_player, target) =>
+        !this.vehicleSystem.isDriving && this.isDummyAlive(target),
+    );
+
+    // El vehículo choca con los dummies vivos y los atropella según su
+    // velocidad, sin importar el lado del impacto.
+    this.physics.add.collider(
       this.vehicleSystem.sprite,
       this.dummies,
       (_vehicle, target) => {
-        this.handleVehicleRam(target as DummyTarget);
+        if (this.isDummyAlive(target)) {
+          this.handleVehicleRam(target as DummyTarget);
+        }
       },
-      () => this.vehicleSystem.speed > VEHICLE_RAM_MIN_SPEED,
+      (_vehicle, target) => this.isDummyAlive(target),
     );
+  }
+
+  /** Comprueba si el objetivo es un dummy vivo. */
+  private isDummyAlive(target: unknown): boolean {
+    return target instanceof DummyTarget && target.isAlive;
   }
 
   /** Aplica daño de atropello proporcional a la velocidad del vehículo. */
   private handleVehicleRam(dummy: DummyTarget): void {
     const speed = this.vehicleSystem.speed;
 
-    if (speed <= VEHICLE_RAM_MIN_SPEED || !dummy.canRam(this.time.now)) {
+    if (
+      speed <= VEHICLE_RAM_MIN_SPEED ||
+      !dummy.isAlive ||
+      !dummy.canRam(this.time.now)
+    ) {
       return;
     }
 
