@@ -25,6 +25,7 @@ interface MovementKeys {
 export class PlayerController extends Phaser.Physics.Arcade.Sprite {
   private readonly keys: MovementKeys;
   private readonly moveDirection = new Phaser.Math.Vector2();
+  private controlsEnabled = true;
 
   /**
    * Genera una sola vez la textura procedural del jugador:
@@ -85,7 +86,20 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
     };
   }
 
+  /** Habilita o deshabilita el movimiento y apuntado a pie (p. ej. al conducir). */
+  setControlsEnabled(enabled: boolean): void {
+    this.controlsEnabled = enabled;
+
+    if (!enabled) {
+      this.setVelocity(0, 0);
+    }
+  }
+
   update(delta: number): void {
+    if (!this.controlsEnabled) {
+      return;
+    }
+
     this.updateMovement();
     this.updateRotation(delta);
   }

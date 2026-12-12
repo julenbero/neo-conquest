@@ -1,0 +1,292 @@
+import Phaser from 'phaser';
+import { PlayerController } from './PlayerController';
+
+const VEHICLE_TEXTURE_KEY = 'vehicle-urban';
+const VEHICLE_WIDTH = 56;
+const VEHICLE_HEIGHT = 32;
+const VEHICLE_BODY_WIDTH = 52;
+const VEHICLE_BODY_HEIGHT = 26;
+
+/** Velocidades y aceleraciones en píxeles por segundo (o por segundo al cuadrado). */
+const MAX_FORWARD_SPEED = 420;
+const MAX_REVERSE_SPEED = 170;
+const ACCELERATION = 380;
+const BRAKE_ACCELERATION = 620;
+const REVERSE_ACCELERATION = 240;
+
+/** Giro máximo en radianes por segundo a velocidad punta. */
+const MAX_TURN_RATE = Phaser.Math.DegToRad(170);
+
+/** Amortiguación lateral: más alto = más agarre y menos derrape. */
+const LATERAL_GRIP = 6;
+
+/** Deceleración del vehículo cuando no se acelera. */
+const VEHICLE_DRAG = 180;
+
+const ENTER_DISTANCE = 70;
+const EXIT_OFFSET = 46;
+const TOGGLE_COOLDOWN_MS = 400;
+const MAX_DELTA_SECONDS = 0.05;
+
+interface VehicleKeys {
+  up: Phaser.Input.Keyboard.Key;
+  down: Phaser.Input.Keyboard.Key;
+  left: Phaser.Input.Keyboard.Key;
+  right: Phaser.Input.Keyboard.Key;
+  interact: Phaser.Input.Keyboard.Key;
+}
+
+/**
+ * VehicleSystem
+ *
+ * Vehículo blindado cenital con conducción arcade. Permite entrar y salir con
+ * `E` cuando el jugador está cerca, alternando el control y la cámara.
+ */
+export class VehicleSystem {
+  private readonly scene: Phaser.Scene;
+  private readonly player: PlayerController;
+  private readonly vehicle: Phaser.Physics.Arcade.Sprite;
+  private readonly keys: VehicleKeys;
+  private driving = false;
+  private lastToggleAt = -Infinity;
+
+  /** Genera una sola vez la textura procedural del vehículo. */
+  static ensureTexture(scene: Phaser.Scene): void {
+    if (scene.textures.exists(VEHICLE_TEXTURE_KEY)) {
+      return;
+    }
+
+    const graphics = scene.make.graphics({ x: 0, y: 0 }, false);
+
+    // Sombra y carrocería.
+    graphics.fillStyle(0x000000, 0.35);
+    graphics.fillRoundedRect(2, 3, 52, 27, 8);
+    graphics.fillStyle(0x101a2c, 1);
+    graphics.fillRoundedRect(2, 2, 52, 28, 8);
+
+    // Borde neón.
+    graphics.lineStyle(2, 0x22d3ee, 0.95);
+    graphics.strokeRoundedRect(3, 3, 50, 26, 7);
+
+    // Cabina.
+    graphics.fillStyle(0x07101d, 1);
+    graphics.fillRoundedRect(17, 8, 18, 16, 4);
+    graphics.lineStyle(1, 0x22d3ee, 0.45);
+    graphics.strokeRoundedRect(17, 8, 18, 16, 4);
+
+    // Detalle magenta central.
+    graphics.fillStyle(0xff2bd6, 0.75);
+    graphics.fillRect(11, 15, 5, 2);
+
+    // Faros delanteros (lado derecho = frente).
+    graphics.fillStyle(0xe0f2fe, 1);
+    graphics.fillRect(47, 7, 5, 4);
+    graphics.fillRect(47, 21, 5, 4);
+
+    // Pilotos traseros.
+    graphics.fillStyle(0xff2bd6, 0.9);
+    graphics.fillRect(4, 8, 3, 4);
+    graphics.fillRect(4, 20, 3, 4);
+
+    graphics.generateTexture(
+      VEHICLE_TEXTURE_KEY,
+      VEHICLE_WIDTH,
+      VEHICLE_HEIGHT,
+    );
+    graphics.destroy();
+  }
+
+  constructor(
+    scene: Phaser.Scene,
+    player: PlayerController,
+    buildings: Phaser.Physics.Arcade.StaticGroup,
+    x: number,
+    y: number,
+  ) {
+    this.scene = scene;
+    this.player = player;
+
+    VehicleSystem.ensureTexture(scene);
+
+    this.vehicle = scene.physics.add.sprite(x, y, VEHICLE_TEXTURE_KEY);
+    this.vehicle.setDepth(8);
+    this.vehicle.setCollideWorldBounds(true);
+
+    const body = this.vehicle.body as Phaser.Physics.Arcade.Body;
+    body.setAllowGravity(false);
+    body.setSize(VEHICLE_BODY_WIDTH, VEHICLE_BODY_HEIGHT, true);
+    body.setDrag(VEHICLE_DRAG, VEHICLE_DRAG);
+    body.setMaxVelocity(MAX_FORWARD_SPEED, MAX_FORWARD_SPEED);
+
+    scene.physics.add.collider(this.vehicle, buildings);
+
+    const keyboard = scene.input.keyboard;
+    if (!keyboard) {
+      throw new Error('El plugin de teclado no está disponible.');
+    }
+
+    this.keys = {
+      up: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.W),
+      down: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.S),
+      left: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.A),
+      right: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D),
+      interact: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E),
+    };
+  }
+
+  get isDriving(): boolean {
+    return this.driving;
+  }
+
+  update(delta: number): void {
+    const now = this.scene.time.now;
+
+    if (
+      Phaser.Input.Keyboard.JustDown(this.keys.interact) &&
+      now - this.lastToggleAt >= TOGGLE_COOLDOWN_MS
+    ) {
+      if (this.driving) {
+        this.exitVehicle(now);
+      } else {
+        this.tryEnterVehicle(now);
+      }
+    }
+
+    if (this.driving) {
+      this.updateDriving(delta);
+    }
+  }
+
+  private tryEnterVehicle(now: number): void {
+    const playerBody = this.player.body as Phaser.Physics.Arcade.Body | null;
+    if (!playerBody || !playerBody.enable || !this.player.visible) {
+      return;
+    }
+
+    const distance = Phaser.Math.Distance.Between(
+      this.player.x,
+      this.player.y,
+      this.vehicle.x,
+      this.vehicle.y,
+    );
+
+    if (distance > ENTER_DISTANCE) {
+      return;
+    }
+
+    this.driving = true;
+    this.lastToggleAt = now;
+
+    this.player.setControlsEnabled(false);
+    this.player.setVisible(false);
+    playerBody.stop();
+    playerBody.enable = false;
+
+    this.scene.cameras.main.startFollow(this.vehicle, true, 0.12, 0.12);
+  }
+
+  private exitVehicle(now: number): void {
+    const bounds = this.scene.physics.world.bounds;
+    const exitAngle = this.vehicle.rotation + Math.PI / 2;
+    const exitX = Phaser.Math.Clamp(
+      this.vehicle.x + Math.cos(exitAngle) * EXIT_OFFSET,
+      bounds.left + 18,
+      bounds.right - 18,
+    );
+    const exitY = Phaser.Math.Clamp(
+      this.vehicle.y + Math.sin(exitAngle) * EXIT_OFFSET,
+      bounds.top + 18,
+      bounds.bottom - 18,
+    );
+
+    const playerBody = this.player.body as Phaser.Physics.Arcade.Body | null;
+    const vehicleBody = this.vehicle.body as Phaser.Physics.Arcade.Body;
+
+    this.driving = false;
+    this.lastToggleAt = now;
+
+    vehicleBody.stop();
+    vehicleBody.setAcceleration(0, 0);
+
+    if (playerBody) {
+      playerBody.enable = true;
+      playerBody.reset(exitX, exitY);
+    } else {
+      this.player.setPosition(exitX, exitY);
+    }
+
+    this.player.setVisible(true);
+    this.player.setControlsEnabled(true);
+
+    this.scene.cameras.main.startFollow(this.player, true, 0.1, 0.1);
+  }
+
+  private updateDriving(delta: number): void {
+    const body = this.vehicle.body as Phaser.Physics.Arcade.Body;
+    const deltaSeconds = Math.min(delta / 1000, MAX_DELTA_SECONDS);
+
+    const rotation = this.vehicle.rotation;
+    const forwardX = Math.cos(rotation);
+    const forwardY = Math.sin(rotation);
+    const forwardSpeed =
+      body.velocity.x * forwardX + body.velocity.y * forwardY;
+
+    const throttle = this.keys.up.isDown;
+    const brakeOrReverse = this.keys.down.isDown;
+    const steer =
+      (this.keys.right.isDown ? 1 : 0) - (this.keys.left.isDown ? 1 : 0);
+
+    if (throttle) {
+      body.setAcceleration(
+        forwardX * ACCELERATION,
+        forwardY * ACCELERATION,
+      );
+    } else if (brakeOrReverse) {
+      const acceleration =
+        forwardSpeed > 12 ? BRAKE_ACCELERATION : REVERSE_ACCELERATION;
+      body.setAcceleration(
+        -forwardX * acceleration,
+        -forwardY * acceleration,
+      );
+    } else {
+      body.setAcceleration(0, 0);
+    }
+
+    // El giro gana agilidad con la velocidad y se invierte en marcha atrás.
+    const absoluteSpeed = Math.abs(forwardSpeed);
+    if (steer !== 0 && absoluteSpeed > 6) {
+      const speedRatio = Phaser.Math.Clamp(
+        absoluteSpeed / MAX_FORWARD_SPEED,
+        0,
+        1,
+      );
+      const agility = 0.3 + 0.7 * speedRatio;
+      const direction = forwardSpeed >= 0 ? 1 : -1;
+
+      this.vehicle.rotation +=
+        steer * MAX_TURN_RATE * agility * direction * deltaSeconds;
+    }
+
+    // Descompone la velocidad en avance y derrape lateral, y amortigua el
+    // componente lateral para que el coche derrape de forma controlada.
+    const newForwardX = Math.cos(this.vehicle.rotation);
+    const newForwardY = Math.sin(this.vehicle.rotation);
+    const rightX = -newForwardY;
+    const rightY = newForwardX;
+
+    let forward = body.velocity.x * newForwardX + body.velocity.y * newForwardY;
+    let lateral = body.velocity.x * rightX + body.velocity.y * rightY;
+
+    forward = Phaser.Math.Clamp(
+      forward,
+      -MAX_REVERSE_SPEED,
+      MAX_FORWARD_SPEED,
+    );
+    lateral *= Math.exp(-LATERAL_GRIP * deltaSeconds);
+
+    body.setVelocity(
+      newForwardX * forward + rightX * lateral,
+      newForwardY * forward + rightY * lateral,
+    );
+  }
+}

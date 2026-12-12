@@ -129,6 +129,7 @@ export class WeaponSystem {
   private readonly weaponState: WeaponState;
   private readonly bullets: Phaser.Physics.Arcade.Group;
   private readonly reloadKey: Phaser.Input.Keyboard.Key;
+  private firingEnabled = true;
 
   /** Genera una sola vez la textura procedural de la bala (10x4). */
   static ensureBulletTexture(scene: Phaser.Scene): void {
@@ -203,6 +204,11 @@ export class WeaponSystem {
     return this.weaponState;
   }
 
+  /** Permite silenciar los disparos mientras el jugador conduce. */
+  setFiringEnabled(enabled: boolean): void {
+    this.firingEnabled = enabled;
+  }
+
   update(_delta: number): void {
     const now = this.scene.time.now;
 
@@ -212,7 +218,7 @@ export class WeaponSystem {
       this.startReload(now);
     }
 
-    if (this.scene.input.activePointer.leftButtonDown()) {
+    if (this.firingEnabled && this.scene.input.activePointer.leftButtonDown()) {
       this.tryFire(now);
     }
 

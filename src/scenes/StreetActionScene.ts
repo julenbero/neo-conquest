@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { PlayerController } from '../systems/PlayerController';
+import { VehicleSystem } from '../systems/VehicleSystem';
 import { WeaponSystem } from '../systems/WeaponSystem';
 
 const WORLD_WIDTH = 2400;
@@ -23,12 +24,14 @@ const NEON_COLORS = [0x22d3ee, 0xff2bd6, 0xa855f7];
  * StreetActionScene
  *
  * Escena táctica cenital (estilo GTA 2 + Cyberdogs).
- * De momento solo contiene el escenario base: asfalto con cuadrícula neón y
- * manzanas de edificios con colisión estática. No hay jugador, vehículos ni enemigos.
+ * Contiene el escenario base: asfalto con cuadrícula neón, manzanas de
+ * edificios con colisión estática, jugador y un vehículo conducido con `E`.
+ * Todavía no hay enemigos.
  */
 export class StreetActionScene extends Phaser.Scene {
   private buildings!: Phaser.Physics.Arcade.StaticGroup;
   private player!: PlayerController;
+  private vehicleSystem!: VehicleSystem;
   private weaponSystem!: WeaponSystem;
 
   constructor() {
@@ -53,11 +56,22 @@ export class StreetActionScene extends Phaser.Scene {
     this.weaponSystem = new WeaponSystem(this, this.player);
     this.weaponSystem.registerBuildingCollisions(this.buildings);
 
+    // Vehículo estacionado en la calle, a 50px del jugador.
+    this.vehicleSystem = new VehicleSystem(
+      this,
+      this.player,
+      this.buildings,
+      400,
+      450,
+    );
+
     this.createSceneLabel();
   }
 
   update(_time: number, delta: number): void {
+    this.weaponSystem.setFiringEnabled(!this.vehicleSystem.isDriving);
     this.player.update(delta);
+    this.vehicleSystem.update(delta);
     this.weaponSystem.update(delta);
   }
 
