@@ -78,16 +78,15 @@ function toNonNegativeNumber(value: unknown, fallback: number): number {
 }
 
 /**
- * Lee el arma inicial desde `src/data/squad.json`: usa el `defaultWeaponId`
- * del primer runner (Rex) y, si no existe, la primera arma del catálogo.
- * Cualquier campo ausente o inválido cae en un valor por defecto seguro.
+ * Carga la configuración de un arma de squad.json por id. Si el id no existe,
+ * usa la primera arma del catálogo. Cualquier campo ausente o inválido cae en
+ * un valor por defecto seguro.
  */
-function loadInitialWeaponConfig(): WeaponConfig {
+function loadWeaponConfig(weaponId?: unknown): WeaponConfig {
   const data = squadData as unknown as RawSquadData;
   const weapons = Array.isArray(data.weapons) ? data.weapons : [];
-  const defaultWeaponId = data.runners?.[0]?.defaultWeaponId;
   const raw =
-    weapons.find((weapon) => weapon.id === defaultWeaponId) ?? weapons[0];
+    weapons.find((weapon) => weapon.id === weaponId) ?? weapons[0];
 
   if (!raw) {
     return { ...DEFAULT_WEAPON };
@@ -125,10 +124,12 @@ function loadInitialWeaponConfig(): WeaponConfig {
 export class WeaponSystem {
   private readonly scene: Phaser.Scene;
   private readonly player: Phaser.Physics.Arcade.Sprite;
-  private readonly weaponConfig: WeaponConfig;
-  private readonly weaponState: WeaponState;
+  private weaponConfig: WeaponConfig;
+  private weaponState: WeaponState;
   private readonly bullets: Phaser.Physics.Arcade.Group;
   private readonly reloadKey: Phaser.Input.Keyboard.Key;
+  /** Munición restante guardada por arma para conservarla al cambiar runner. */
+  private readonly ammoByWeapon = new Map<string, number>();
   private firingEnabled = true;
 
   /** Genera una sola vez la textura procedural de la bala (10x4). */
@@ -154,7 +155,9 @@ export class WeaponSystem {
   constructor(scene: Phaser.Scene, player: Phaser.Physics.Arcade.Sprite) {
     this.scene = scene;
     this.player = player;
-    this.weaponConfig = loadInitialWeaponConfig();
+    this.weaponConfig = loadWeaponConfig(
+      (squadData as unknown as RawSquadData).runners?.[0]?.defaultWeaponId,
+    );
     this.weaponState = {
       ammo: this.weaponConfig.magazineSize,
       isReloading: false,
@@ -250,9 +253,39 @@ export class WeaponSystem {
     return this.weaponConfig;
   }
 
+  /** Id del arma equipada actualmente. */
+  get activeWeaponId(): string {
+    return this.weaponConfig.id;
+  }
+
   /** Estado actual de munición y recarga. */
   get state(): Readonly<WeaponState> {
     return this.weaponState;
+  }
+
+  /**
+   * Equipa el arma de un runner. Guarda la munición del arma anterior y
+   * restaura la que tuviera la nueva, para conservar el estado por runner.
+   */
+  equipWeapon(weaponId: string): void {
+    const nextId = weaponId.trim();
+
+    if (!nextId || nextId === this.weaponConfig.id) {
+      return;
+    }
+
+    this.ammoByWeapon.set(this.weaponConfig.id, this.weaponState.ammo);
+
+    const nextConfig = loadWeaponConfig(nextId);
+    const storedAmmo = this.ammoByWeapon.get(nextConfig.id);
+
+    this.weaponConfig = nextConfig;
+    this.weaponState = {
+      ammo: storedAmmo ?? nextConfig.magazineSize,
+      isReloading: false,
+      lastShotAt: -Infinity,
+      reloadEndsAt: 0,
+    };
   }
 
   /** Permite silenciar los disparos mientras el jugador conduce. */

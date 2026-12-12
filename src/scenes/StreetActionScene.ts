@@ -198,6 +198,7 @@ export class StreetActionScene extends Phaser.Scene {
   private weaponSystem!: WeaponSystem;
   private dummies!: Phaser.Physics.Arcade.StaticGroup;
   private hudText!: Phaser.GameObjects.Text;
+  private runnerKeys!: Phaser.Input.Keyboard.Key[];
 
   constructor() {
     super({ key: 'StreetActionScene' });
@@ -212,8 +213,9 @@ export class StreetActionScene extends Phaser.Scene {
     this.createCityBlocks();
 
     // Jugador en una intersección despejada de la ciudad.
-    PlayerController.ensureTexture(this);
+    PlayerController.ensureTextures(this);
     this.player = new PlayerController(this, 450, 450);
+    this.registerRunnerKeys();
     this.physics.add.collider(this.player, this.buildings);
     this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
 
@@ -251,11 +253,54 @@ export class StreetActionScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
+    this.updateRunnerSwitch();
     this.weaponSystem.setFiringEnabled(!this.vehicleSystem.isDriving);
     this.player.update(delta);
     this.vehicleSystem.update(delta);
     this.weaponSystem.update(delta);
     this.updateDebugHud();
+  }
+
+  /** Teclas 1-4 para alternar el runner activo. */
+  private registerRunnerKeys(): void {
+    const keyboard = this.input.keyboard;
+    if (!keyboard) {
+      throw new Error('El plugin de teclado no está disponible.');
+    }
+
+    const codes = [
+      Phaser.Input.Keyboard.KeyCodes.ONE,
+      Phaser.Input.Keyboard.KeyCodes.TWO,
+      Phaser.Input.Keyboard.KeyCodes.THREE,
+      Phaser.Input.Keyboard.KeyCodes.FOUR,
+    ];
+
+    this.runnerKeys = codes.map((code) => keyboard.addKey(code));
+  }
+
+  private updateRunnerSwitch(): void {
+    if (this.vehicleSystem.isDriving) {
+      return;
+    }
+
+    for (let index = 0; index < this.runnerKeys.length; index += 1) {
+      const key = this.runnerKeys[index];
+      if (key && Phaser.Input.Keyboard.JustDown(key)) {
+        this.switchRunner(index);
+      }
+    }
+  }
+
+  /**
+   * Cambia el runner activo conservando la posición del sprite y equipa el
+   * arma que le asigna squad.json.
+   */
+  private switchRunner(index: number): void {
+    if (!this.player.activateRunner(index)) {
+      return;
+    }
+
+    this.weaponSystem.equipWeapon(this.player.activeProfile.weaponId);
   }
 
   /** Pinta el asfalto, la cuadrícula sutil y las líneas de las calles. */
@@ -533,12 +578,14 @@ export class StreetActionScene extends Phaser.Scene {
 
   private updateDebugHud(): void {
     const weaponState = this.weaponSystem.state;
+    const profile = this.player.activeProfile;
     const ammo = weaponState.isReloading
       ? 'RECARGANDO...'
       : `${weaponState.ammo}/${this.weaponSystem.config.magazineSize}`;
 
     this.hudText.setText([
       `FPS: ${Math.round(this.game.loop.actualFps)}`,
+      `[${this.player.activeRunnerNumber}] ${profile.name.toUpperCase()} - ${profile.roleLabel}`,
       `HP: ${this.player.hp}/${this.player.maxHp}  SHIELD: ${this.player.shield}/${this.player.maxShield}`,
       `MUNICIÓN: ${ammo}`,
       `ESTADO: ${this.vehicleSystem.isDriving ? 'EN VEHÍCULO' : 'A PIE'}`,
