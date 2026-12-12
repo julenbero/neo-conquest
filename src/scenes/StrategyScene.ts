@@ -1,5 +1,10 @@
 import Phaser from 'phaser';
 import districtsData from '../data/districts.json';
+import {
+  fetchWorldState,
+  processFactionTurn,
+  type WorldStateSource,
+} from '../services/awsService';
 import type {
   District,
   DistrictRoute,
@@ -84,6 +89,10 @@ export class StrategyScene extends Phaser.Scene {
   private reinforcementPoints = REINFORCEMENT_POINTS_PER_TURN;
   private pointsText!: Phaser.GameObjects.Text;
   private incursionResult?: IncursionResult;
+  private intelText!: Phaser.GameObjects.Text;
+  private turnButton!: ActionButton;
+  private factionTurnPending = false;
+  private lastAction = 'inicio de campaña';
 
   constructor() {
     super({ key: 'StrategyScene' });
@@ -153,6 +162,7 @@ export class StrategyScene extends Phaser.Scene {
     this.reinforcementPoints = REINFORCEMENT_POINTS_PER_TURN;
     this.updatePointsDisplay();
     this.applyIncursionResult();
+    void this.syncWorldState();
   }
 
   private drawBackground(): void {
@@ -666,12 +676,21 @@ export class StrategyScene extends Phaser.Scene {
       })
       .setDepth(21);
 
+    this.intelText = this.add
+      .text(x, 518, 'SIN INFORMES DEL TURNO RIVAL.', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '9px',
+        color: '#475569',
+        wordWrap: { width: contentWidth },
+      })
+      .setDepth(21);
+
     const buttonX = PANEL_X + PANEL_WIDTH / 2;
     this.createButton(
       buttonX,
-      568,
+      556,
       contentWidth,
-      34,
+      28,
       'REFORZAR',
       0x22d3ee,
       false,
@@ -679,17 +698,29 @@ export class StrategyScene extends Phaser.Scene {
     );
     this.createButton(
       buttonX,
-      612,
+      590,
       contentWidth,
-      34,
+      28,
       'INCURSIONAR',
       0xff2bd6,
       true,
       () => this.incursionSelected(),
     );
+    this.turnButton = this.createButton(
+      buttonX,
+      624,
+      contentWidth,
+      28,
+      'FIN DE TURNO',
+      0xfbbf24,
+      false,
+      () => {
+        void this.endTurn();
+      },
+    );
 
     this.panelHint = this.add
-      .text(buttonX, 646, 'Selecciona un distrito del mapa.', {
+      .text(buttonX, 650, 'Selecciona un distrito del mapa.', {
         fontFamily: FONT_FAMILY,
         fontSize: '9px',
         color: '#64748b',
@@ -705,7 +736,7 @@ export class StrategyScene extends Phaser.Scene {
       .text(
         24,
         696,
-        'CLIC: SELECCIONAR DISTRITO · REFORZAR: +1 GUARNICIÓN · INCURSIONAR: DESPLIEGUE TÁCTICO',
+        'CLIC: SELECCIONAR DISTRITO · REFORZAR: +1 GUARNICIÓN · INCURSIONAR: DESPLIEGUE TÁCTICO · FIN DE TURNO: IA RIVAL',
         {
           fontFamily: FONT_FAMILY,
           fontSize: '9px',
@@ -783,6 +814,7 @@ export class StrategyScene extends Phaser.Scene {
     this.updatePointsDisplay();
 
     district.garrison += 1;
+    this.lastAction = `refuerzo ${this.shortCode(district)}`;
 
     const view = this.districtViews.find(
       (entry) => entry.district.id === district.id,
@@ -882,6 +914,10 @@ export class StrategyScene extends Phaser.Scene {
         '#f87171',
       );
     }
+
+    this.lastAction = `incursión ${this.shortCode(district)} ${
+      result.conquered ? 'victoriosa' : 'fallida'
+    }`;
   }
 
   /** Repinta un nodo tras cambiar de dueño o de guarnición. */
@@ -928,6 +964,90 @@ export class StrategyScene extends Phaser.Scene {
       ease: 'Cubic.easeIn',
       onComplete: () => banner.destroy(),
     });
+  }
+
+  /** Procesa el turno rival y refresca el mapa y los puntos de acción. */
+  private async endTurn(): Promise<void> {
+    if (this.factionTurnPending) {
+      return;
+    }
+
+    this.factionTurnPending = true;
+    this.turnButton.label.setText('PROCESANDO...');
+    this.panelHint
+      .setText('Consultando a las facciones rivales...')
+      .setColor('#fbbf24');
+
+    try {
+      const result = await processFactionTurn(
+        this.mapData.districts,
+        this.lastAction,
+      );
+
+      this.applyDistrictUpdates(result.districts);
+      this.reinforcementPoints = REINFORCEMENT_POINTS_PER_TURN;
+      this.updatePointsDisplay();
+      this.setIntel(result.intelMessage, result.source);
+      this.panelHint
+        .setText('Turno rival completado · puntos restaurados.')
+        .setColor('#34d399');
+    } catch {
+      this.panelHint
+        .setText('No se pudo procesar el turno rival.')
+        .setColor('#f87171');
+    } finally {
+      this.factionTurnPending = false;
+      this.turnButton.label.setText('FIN DE TURNO');
+    }
+  }
+
+  /** Sincroniza el estado del mundo con AWS al entrar al mapa. */
+  private async syncWorldState(): Promise<void> {
+    const result = await fetchWorldState(this.mapData.districts);
+
+    if (result.source !== 'AWS') {
+      // El respaldo local equivale al estado ya cargado desde JSON.
+      return;
+    }
+
+    this.applyDistrictUpdates(result.districts);
+    this.setIntel(result.intelMessage, result.source);
+  }
+
+  /** Aplica los distritos devueltos por el servicio conservando identidad. */
+  private applyDistrictUpdates(districts: District[]): void {
+    for (const updated of districts) {
+      const current = this.districtsById.get(updated.id);
+      if (!current) {
+        continue;
+      }
+
+      current.owner = updated.owner;
+      current.garrison = Math.max(0, Math.round(updated.garrison));
+
+      if (typeof updated.fortificationLevel === 'number') {
+        current.fortificationLevel = updated.fortificationLevel;
+      }
+
+      this.refreshDistrictVisuals(current);
+    }
+
+    const selected = this.selectedId
+      ? this.districtsById.get(this.selectedId)
+      : undefined;
+
+    if (selected) {
+      this.updatePanel(selected);
+    }
+  }
+
+  /** Muestra el origen (AWS o local) y el resumen del turno rival. */
+  private setIntel(message: string, source: WorldStateSource): void {
+    const tag = source === 'AWS' ? 'AWS' : 'LOCAL FALLBACK';
+
+    this.intelText
+      .setText(`[${tag}] ${message}`)
+      .setColor(source === 'AWS' ? '#34d399' : '#fbbf24');
   }
 
   private createButton(
