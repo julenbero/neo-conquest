@@ -1,0 +1,352 @@
+import Phaser from 'phaser';
+import squadData from '../data/squad.json';
+import type { WeaponConfig, WeaponState } from '../types/combat';
+
+const BULLET_TEXTURE_KEY = 'bullet-neon';
+const BULLET_WIDTH = 10;
+const BULLET_HEIGHT = 4;
+const BULLET_POOL_SIZE = 80;
+
+/**
+ * Los valores de `projectileSpeed` de squad.json están expresados en unidades
+ * de diseño (1 unidad ≈ 10 px). Se convierten a píxeles por segundo para Arcade.
+ */
+const PROJECTILE_SPEED_SCALE = 10;
+
+/** Distancia desde el centro del jugador hasta la boca del arma. */
+const MUZZLE_OFFSET = 22;
+
+const DEFAULT_WEAPON: WeaponConfig = {
+  id: 'wpn_default',
+  name: 'Arma de servicio',
+  damage: 10,
+  fireRate: 6,
+  projectileSpeed: 600,
+  spread: 0.05,
+  range: 900,
+  magazineSize: 30,
+  reloadTime: 1.5,
+};
+
+interface RawWeapon {
+  id?: unknown;
+  name?: unknown;
+  damage?: unknown;
+  fireRate?: unknown;
+  projectileSpeed?: unknown;
+  spread?: unknown;
+  range?: unknown;
+  magazineSize?: unknown;
+  reloadTime?: unknown;
+}
+
+interface RawRunner {
+  defaultWeaponId?: unknown;
+}
+
+interface RawSquadData {
+  runners?: RawRunner[];
+  weapons?: RawWeapon[];
+}
+
+function toStringValue(value: unknown, fallback: string): string {
+  return typeof value === 'string' && value.trim().length > 0
+    ? value
+    : fallback;
+}
+
+function toFiniteNumber(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : fallback;
+}
+
+function toPositiveNumber(value: unknown, fallback: number): number {
+  const parsed = toFiniteNumber(value, fallback);
+  return parsed > 0 ? parsed : fallback;
+}
+
+function toNonNegativeNumber(value: unknown, fallback: number): number {
+  const parsed = toFiniteNumber(value, fallback);
+  return parsed >= 0 ? parsed : fallback;
+}
+
+/**
+ * Lee el arma inicial desde `src/data/squad.json`: usa el `defaultWeaponId`
+ * del primer runner (Rex) y, si no existe, la primera arma del catálogo.
+ * Cualquier campo ausente o inválido cae en un valor por defecto seguro.
+ */
+function loadInitialWeaponConfig(): WeaponConfig {
+  const data = squadData as unknown as RawSquadData;
+  const weapons = Array.isArray(data.weapons) ? data.weapons : [];
+  const defaultWeaponId = data.runners?.[0]?.defaultWeaponId;
+  const raw =
+    weapons.find((weapon) => weapon.id === defaultWeaponId) ?? weapons[0];
+
+  if (!raw) {
+    return { ...DEFAULT_WEAPON };
+  }
+
+  const rawSpeed = toPositiveNumber(
+    raw.projectileSpeed,
+    DEFAULT_WEAPON.projectileSpeed / PROJECTILE_SPEED_SCALE,
+  );
+
+  return {
+    id: toStringValue(raw.id, DEFAULT_WEAPON.id),
+    name: toStringValue(raw.name, DEFAULT_WEAPON.name),
+    damage: toPositiveNumber(raw.damage, DEFAULT_WEAPON.damage),
+    fireRate: toPositiveNumber(raw.fireRate, DEFAULT_WEAPON.fireRate),
+    projectileSpeed: rawSpeed * PROJECTILE_SPEED_SCALE,
+    spread: toNonNegativeNumber(raw.spread, DEFAULT_WEAPON.spread),
+    range: toPositiveNumber(raw.range, DEFAULT_WEAPON.range),
+    magazineSize: Math.max(
+      1,
+      Math.floor(
+        toPositiveNumber(raw.magazineSize, DEFAULT_WEAPON.magazineSize),
+      ),
+    ),
+    reloadTime: toPositiveNumber(raw.reloadTime, DEFAULT_WEAPON.reloadTime),
+  };
+}
+
+/**
+ * WeaponSystem
+ *
+ * Gestiona el arma equipada por el jugador: pool de proyectiles, cadencia de
+ * disparo, dispersión, alcance y recarga manual/automática.
+ */
+export class WeaponSystem {
+  private readonly scene: Phaser.Scene;
+  private readonly player: Phaser.Physics.Arcade.Sprite;
+  private readonly weaponConfig: WeaponConfig;
+  private readonly weaponState: WeaponState;
+  private readonly bullets: Phaser.Physics.Arcade.Group;
+  private readonly reloadKey: Phaser.Input.Keyboard.Key;
+
+  /** Genera una sola vez la textura procedural de la bala (10x4). */
+  static ensureBulletTexture(scene: Phaser.Scene): void {
+    if (scene.textures.exists(BULLET_TEXTURE_KEY)) {
+      return;
+    }
+
+    const graphics = scene.make.graphics({ x: 0, y: 0 }, false);
+
+    // Halo neón exterior.
+    graphics.fillStyle(0x22d3ee, 0.35);
+    graphics.fillRect(0, 0, BULLET_WIDTH, BULLET_HEIGHT);
+
+    // Núcleo luminoso.
+    graphics.fillStyle(0xe0f2fe, 1);
+    graphics.fillRect(2, 1, BULLET_WIDTH - 4, BULLET_HEIGHT - 2);
+
+    graphics.generateTexture(BULLET_TEXTURE_KEY, BULLET_WIDTH, BULLET_HEIGHT);
+    graphics.destroy();
+  }
+
+  constructor(
+    scene: Phaser.Scene,
+    player: Phaser.Physics.Arcade.Sprite,
+    buildings: Phaser.Physics.Arcade.StaticGroup,
+  ) {
+    this.scene = scene;
+    this.player = player;
+    this.weaponConfig = loadInitialWeaponConfig();
+    this.weaponState = {
+      ammo: this.weaponConfig.magazineSize,
+      isReloading: false,
+      lastShotAt: -Infinity,
+      reloadEndsAt: 0,
+    };
+
+    WeaponSystem.ensureBulletTexture(scene);
+
+    this.bullets = scene.physics.add.group({
+      maxSize: BULLET_POOL_SIZE,
+      allowGravity: false,
+    });
+
+    scene.physics.add.collider(
+      this.bullets,
+      buildings,
+      (bulletObject) => {
+        if (bulletObject instanceof Phaser.Physics.Arcade.Image) {
+          this.deactivateBullet(bulletObject);
+        }
+      },
+      undefined,
+      this,
+    );
+
+    const keyboard = scene.input.keyboard;
+    if (!keyboard) {
+      throw new Error('El plugin de teclado no está disponible.');
+    }
+
+    this.reloadKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.R);
+  }
+
+  /** Configuración del arma equipada. */
+  get config(): Readonly<WeaponConfig> {
+    return this.weaponConfig;
+  }
+
+  /** Estado actual de munición y recarga. */
+  get state(): Readonly<WeaponState> {
+    return this.weaponState;
+  }
+
+  update(_delta: number): void {
+    const now = this.scene.time.now;
+
+    this.finishReloadIfNeeded(now);
+
+    if (Phaser.Input.Keyboard.JustDown(this.reloadKey)) {
+      this.startReload(now);
+    }
+
+    if (this.scene.input.activePointer.leftButtonDown()) {
+      this.tryFire(now);
+    }
+
+    this.recycleBullets();
+  }
+
+  private tryFire(now: number): void {
+    if (this.weaponState.isReloading) {
+      return;
+    }
+
+    if (this.weaponState.ammo <= 0) {
+      this.startReload(now);
+      return;
+    }
+
+    const shotInterval = 1000 / this.weaponConfig.fireRate;
+    if (now - this.weaponState.lastShotAt < shotInterval) {
+      return;
+    }
+
+    if (!this.spawnBullet()) {
+      return;
+    }
+
+    this.weaponState.lastShotAt = now;
+    this.weaponState.ammo -= 1;
+
+    if (this.weaponState.ammo <= 0) {
+      this.startReload(now);
+    }
+  }
+
+  private spawnBullet(): boolean {
+    const spreadOffset = Phaser.Math.FloatBetween(
+      -this.weaponConfig.spread / 2,
+      this.weaponConfig.spread / 2,
+    );
+    const shotAngle = this.player.rotation + spreadOffset;
+    const muzzleX = this.player.x + Math.cos(shotAngle) * MUZZLE_OFFSET;
+    const muzzleY = this.player.y + Math.sin(shotAngle) * MUZZLE_OFFSET;
+
+    const bullet = this.bullets.get(
+      muzzleX,
+      muzzleY,
+      BULLET_TEXTURE_KEY,
+    ) as Phaser.Physics.Arcade.Image | null;
+
+    if (!bullet) {
+      return false;
+    }
+
+    bullet.enableBody(true, muzzleX, muzzleY, true, true);
+    bullet
+      .setRotation(shotAngle)
+      .setDepth(9)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    bullet.setData('originX', muzzleX);
+    bullet.setData('originY', muzzleY);
+    bullet.setData('range', this.weaponConfig.range);
+    bullet.setData('damage', this.weaponConfig.damage);
+
+    const body = bullet.body as Phaser.Physics.Arcade.Body;
+    body.setAllowGravity(false);
+    body.setSize(BULLET_WIDTH, BULLET_HEIGHT, true);
+    body.setVelocity(
+      Math.cos(shotAngle) * this.weaponConfig.projectileSpeed,
+      Math.sin(shotAngle) * this.weaponConfig.projectileSpeed,
+    );
+
+    return true;
+  }
+
+  /** Recicla balas que salen del mundo o superan el alcance del arma. */
+  private recycleBullets(): void {
+    const bounds = this.scene.physics.world.bounds;
+
+    for (const child of this.bullets.getChildren()) {
+      const bullet = child as Phaser.Physics.Arcade.Image;
+
+      if (!bullet.active) {
+        continue;
+      }
+
+      const outsideWorld =
+        bullet.x < bounds.left ||
+        bullet.x > bounds.right ||
+        bullet.y < bounds.top ||
+        bullet.y > bounds.bottom;
+
+      const originX = bullet.getData('originX') as number | undefined;
+      const originY = bullet.getData('originY') as number | undefined;
+      const range = bullet.getData('range') as number | undefined;
+      const travelled =
+        originX !== undefined && originY !== undefined
+          ? Phaser.Math.Distance.Between(originX, originY, bullet.x, bullet.y)
+          : 0;
+
+      if (outsideWorld || (range !== undefined && travelled > range)) {
+        this.deactivateBullet(bullet);
+      }
+    }
+  }
+
+  private deactivateBullet(bullet: Phaser.Physics.Arcade.Image): void {
+    if (!bullet.active) {
+      return;
+    }
+
+    bullet.setActive(false).setVisible(false);
+
+    const body = bullet.body as Phaser.Physics.Arcade.Body | null;
+    if (body) {
+      body.stop();
+      body.enable = false;
+    }
+  }
+
+  private startReload(now: number): void {
+    if (
+      this.weaponState.isReloading ||
+      this.weaponState.ammo >= this.weaponConfig.magazineSize
+    ) {
+      return;
+    }
+
+    this.weaponState.isReloading = true;
+    this.weaponState.reloadEndsAt =
+      now + this.weaponConfig.reloadTime * 1000;
+  }
+
+  private finishReloadIfNeeded(now: number): void {
+    if (
+      !this.weaponState.isReloading ||
+      now < this.weaponState.reloadEndsAt
+    ) {
+      return;
+    }
+
+    this.weaponState.ammo = this.weaponConfig.magazineSize;
+    this.weaponState.isReloading = false;
+    this.weaponState.reloadEndsAt = 0;
+  }
+}
