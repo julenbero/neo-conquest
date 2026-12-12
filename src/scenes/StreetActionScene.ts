@@ -49,7 +49,9 @@ export class StreetActionScene extends Phaser.Scene {
     this.physics.add.collider(this.player, this.buildings);
     this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
 
-    this.weaponSystem = new WeaponSystem(this, this.player, this.buildings);
+    // El pool de balas y los edificios ya existen: registramos el collider aquí.
+    this.weaponSystem = new WeaponSystem(this, this.player);
+    this.weaponSystem.registerBuildingCollisions(this.buildings);
 
     this.createSceneLabel();
   }

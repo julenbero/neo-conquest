@@ -49,6 +49,12 @@ interface RawSquadData {
   weapons?: RawWeapon[];
 }
 
+type ArcadeCollisionTarget =
+  | Phaser.Types.Physics.Arcade.GameObjectWithBody
+  | Phaser.Physics.Arcade.Body
+  | Phaser.Physics.Arcade.StaticBody
+  | Phaser.Tilemaps.Tile;
+
 function toStringValue(value: unknown, fallback: string): string {
   return typeof value === 'string' && value.trim().length > 0
     ? value
@@ -144,11 +150,7 @@ export class WeaponSystem {
     graphics.destroy();
   }
 
-  constructor(
-    scene: Phaser.Scene,
-    player: Phaser.Physics.Arcade.Sprite,
-    buildings: Phaser.Physics.Arcade.StaticGroup,
-  ) {
+  constructor(scene: Phaser.Scene, player: Phaser.Physics.Arcade.Sprite) {
     this.scene = scene;
     this.player = player;
     this.weaponConfig = loadInitialWeaponConfig();
@@ -162,21 +164,10 @@ export class WeaponSystem {
     WeaponSystem.ensureBulletTexture(scene);
 
     this.bullets = scene.physics.add.group({
+      classType: Phaser.Physics.Arcade.Image,
       maxSize: BULLET_POOL_SIZE,
       allowGravity: false,
     });
-
-    scene.physics.add.collider(
-      this.bullets,
-      buildings,
-      (bulletObject) => {
-        if (bulletObject instanceof Phaser.Physics.Arcade.Image) {
-          this.deactivateBullet(bulletObject);
-        }
-      },
-      undefined,
-      this,
-    );
 
     const keyboard = scene.input.keyboard;
     if (!keyboard) {
@@ -184,6 +175,22 @@ export class WeaponSystem {
     }
 
     this.reloadKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.R);
+  }
+
+  /**
+   * Registra el collider contra los edificios. Debe llamarse cuando el grupo
+   * de proyectiles y el StaticGroup de edificios ya existen.
+   */
+  registerBuildingCollisions(
+    buildings: Phaser.Physics.Arcade.StaticGroup,
+  ): void {
+    this.scene.physics.add.collider(
+      this.bullets,
+      buildings,
+      this.handleBulletBuildingCollision,
+      this.canBulletCollide,
+      this,
+    );
   }
 
   /** Configuración del arma equipada. */
@@ -259,6 +266,20 @@ export class WeaponSystem {
     }
 
     bullet.enableBody(true, muzzleX, muzzleY, true, true);
+    bullet.setActive(true).setVisible(true);
+
+    const body = bullet.body as Phaser.Physics.Arcade.Body | null;
+    if (!body) {
+      this.despawnBullet(bullet);
+      return false;
+    }
+
+    // Una bala reciclada debe tener siempre su cuerpo habilitado.
+    body.enable = true;
+    body.reset(muzzleX, muzzleY);
+    body.setAllowGravity(false);
+    body.setSize(BULLET_WIDTH, BULLET_HEIGHT, true);
+
     bullet
       .setRotation(shotAngle)
       .setDepth(9)
@@ -268,9 +289,6 @@ export class WeaponSystem {
     bullet.setData('range', this.weaponConfig.range);
     bullet.setData('damage', this.weaponConfig.damage);
 
-    const body = bullet.body as Phaser.Physics.Arcade.Body;
-    body.setAllowGravity(false);
-    body.setSize(BULLET_WIDTH, BULLET_HEIGHT, true);
     body.setVelocity(
       Math.cos(shotAngle) * this.weaponConfig.projectileSpeed,
       Math.sin(shotAngle) * this.weaponConfig.projectileSpeed,
@@ -305,23 +323,71 @@ export class WeaponSystem {
           : 0;
 
       if (outsideWorld || (range !== undefined && travelled > range)) {
-        this.deactivateBullet(bullet);
+        this.despawnBullet(bullet);
       }
     }
   }
 
-  private deactivateBullet(bullet: Phaser.Physics.Arcade.Image): void {
-    if (!bullet.active) {
-      return;
-    }
-
-    bullet.setActive(false).setVisible(false);
-
+  /**
+   * Desactiva y devuelve la bala al pool. Se usa al impactar un edificio,
+   * salir del mundo o superar el alcance del arma.
+   */
+  private despawnBullet(bullet: Phaser.Physics.Arcade.Image): void {
     const body = bullet.body as Phaser.Physics.Arcade.Body | null;
+
     if (body) {
       body.stop();
+      body.setVelocity(0, 0);
+    }
+
+    bullet.setPosition(-1000, -1000);
+    bullet.setActive(false);
+    bullet.setVisible(false);
+
+    if (body) {
       body.enable = false;
     }
+  }
+
+  private handleBulletBuildingCollision(
+    collisionTarget: ArcadeCollisionTarget,
+  ): void {
+    const bullet = this.resolveBullet(collisionTarget);
+
+    if (bullet) {
+      this.despawnBullet(bullet);
+    }
+  }
+
+  /** Evita que balas inactivas o con el cuerpo deshabilitado colisionen. */
+  private canBulletCollide(collisionTarget: ArcadeCollisionTarget): boolean {
+    const bullet = this.resolveBullet(collisionTarget);
+
+    if (!bullet) {
+      return false;
+    }
+
+    const body = bullet.body as Phaser.Physics.Arcade.Body | null;
+    return bullet.active && body !== null && body.enable;
+  }
+
+  private resolveBullet(
+    collisionTarget: ArcadeCollisionTarget,
+  ): Phaser.Physics.Arcade.Image | null {
+    const gameObject =
+      collisionTarget instanceof Phaser.Physics.Arcade.Body ||
+      collisionTarget instanceof Phaser.Physics.Arcade.StaticBody
+        ? collisionTarget.gameObject
+        : collisionTarget;
+
+    if (
+      gameObject instanceof Phaser.GameObjects.GameObject &&
+      this.bullets.contains(gameObject)
+    ) {
+      return gameObject as Phaser.Physics.Arcade.Image;
+    }
+
+    return null;
   }
 
   private startReload(now: number): void {
