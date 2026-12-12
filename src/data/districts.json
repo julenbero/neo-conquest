@@ -1,0 +1,214 @@
+{
+  "meta": {
+    "cityName": "Neo-Andes Megacity",
+    "startingCredits": 5000,
+    "baseIncomePerDistrict": 1000,
+    "maxHeatLevel": 5
+  },
+  "factions": [
+    {
+      "id": "player_runners",
+      "name": "Syndicate Zero (Jugador)",
+      "color": "#00f0ff",
+      "isPlayer": true,
+      "bonus": "Permite desplegar hasta 4 runners especializados y hackear torretas locales."
+    },
+    {
+      "id": "corp_aegis",
+      "name": "Aegis Corp",
+      "color": "#ff2a55",
+      "isPlayer": false,
+      "bonus": "+20% de armadura en guarniciones y patrullas policiales más rápidas."
+    },
+    {
+      "id": "iron_drifters",
+      "name": "Iron Drifters",
+      "color": "#ffaa00",
+      "isPlayer": false,
+      "bonus": "Vehículos blindados desplegados automáticamente en defensa de distrito."
+    },
+    {
+      "id": "neon_kobra",
+      "name": "Neon Kobra",
+      "color": "#b829ff",
+      "isPlayer": false,
+      "bonus": "+25% de ingresos por turno en distritos comerciales y cibernéticos."
+    }
+  ],
+  "districts": [
+    {
+      "id": "d01_slums",
+      "name": "Sector 01: Bajos de Neón",
+      "owner": "player_runners",
+      "garrison": 6,
+      "fortificationLevel": 1,
+      "income": 1000,
+      "bonusType": "reclutamiento",
+      "bonusValue": 0.15,
+      "neighbors": [
+        "d02_industrial",
+        "d04_market"
+      ],
+      "coordinates": {
+        "x": -12,
+        "z": 10
+      },
+      "commander": {
+        "name": "Vex 'Chatarra' Mora",
+        "archetype": "smuggler",
+        "hp": 350,
+        "weaponId": "wpn_plasma_shotgun"
+      }
+    },
+    {
+      "id": "d02_industrial",
+      "name": "Sector 02: Fundición Pesada",
+      "owner": "iron_drifters",
+      "garrison": 8,
+      "fortificationLevel": 2,
+      "income": 1400,
+      "bonusType": "vehiculos",
+      "bonusValue": 0.25,
+      "neighbors": [
+        "d01_slums",
+        "d03_port",
+        "d05_core"
+      ],
+      "coordinates": {
+        "x": -4,
+        "z": 14
+      },
+      "commander": {
+        "name": "Korgus",
+        "archetype": "tank",
+        "hp": 600,
+        "weaponId": "wpn_rotary_cannon"
+      }
+    },
+    {
+      "id": "d03_port",
+      "name": "Sector 03: Puerto de Carga",
+      "owner": "iron_drifters",
+      "garrison": 5,
+      "fortificationLevel": 1,
+      "income": 1200,
+      "bonusType": "contrabando",
+      "bonusValue": 0.2,
+      "neighbors": [
+        "d02_industrial",
+        "d06_cyberhub"
+      ],
+      "coordinates": {
+        "x": 8,
+        "z": 12
+      },
+      "commander": {
+        "name": "Capitana Sola",
+        "archetype": "smuggler",
+        "hp": 420,
+        "weaponId": "wpn_flamethrower"
+      }
+    },
+    {
+      "id": "d04_market",
+      "name": "Sector 04: Mercado Negro",
+      "owner": "neon_kobra",
+      "garrison": 7,
+      "fortificationLevel": 1,
+      "income": 1600,
+      "bonusType": "creditos",
+      "bonusValue": 0.2,
+      "neighbors": [
+        "d01_slums",
+        "d05_core",
+        "d07_financial"
+      ],
+      "coordinates": {
+        "x": -10,
+        "z": -2
+      },
+      "commander": {
+        "name": "Madame Nyx",
+        "archetype": "netrunner",
+        "hp": 380,
+        "weaponId": "wpn_emp_smg"
+      }
+    },
+    {
+      "id": "d05_core",
+      "name": "Sector 05: Nodo Central",
+      "owner": "corp_aegis",
+      "garrison": 12,
+      "fortificationLevel": 3,
+      "income": 2500,
+      "bonusType": "tecnologia",
+      "bonusValue": 0.3,
+      "neighbors": [
+        "d02_industrial",
+        "d04_market",
+        "d06_cyberhub",
+        "d07_financial"
+      ],
+      "coordinates": {
+        "x": 0,
+        "z": 0
+      },
+      "commander": {
+        "name": "Director Vance",
+        "archetype": "tank",
+        "hp": 900,
+        "weaponId": "wpn_railgun"
+      }
+    },
+    {
+      "id": "d06_cyberhub",
+      "name": "Sector 06: Torre Cibernética",
+      "owner": "neon_kobra",
+      "garrison": 9,
+      "fortificationLevel": 2,
+      "income": 1800,
+      "bonusType": "hackeo",
+      "bonusValue": 0.25,
+      "neighbors": [
+        "d03_port",
+        "d05_core",
+        "d07_financial"
+      ],
+      "coordinates": {
+        "x": 10,
+        "z": -2
+      },
+      "commander": {
+        "name": "Zero-Cool",
+        "archetype": "netrunner",
+        "hp": 450,
+        "weaponId": "wpn_emp_smg"
+      }
+    },
+    {
+      "id": "d07_financial",
+      "name": "Sector 07: Distrito Financiero",
+      "owner": "corp_aegis",
+      "garrison": 10,
+      "fortificationLevel": 3,
+      "income": 2200,
+      "bonusType": "creditos",
+      "bonusValue": 0.35,
+      "neighbors": [
+        "d04_market",
+        "d05_core",
+        "d06_cyberhub"
+      ],
+      "coordinates": {
+        "x": 0,
+        "z": -12
+      },
+      "commander": {
+        "name": "Comandante Kaelen",
+        "archetype": "medic",
+        "hp": 550,
+        "weaponId": "wpn_pulse_carbine"
+      }
+    }
+  ]
+}

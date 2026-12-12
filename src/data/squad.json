@@ -1,0 +1,207 @@
+{
+  "runners": [
+    {
+      "id": "runner_rex",
+      "name": "Rex",
+      "role": "tank",
+      "title": "Ejecutor Pesado",
+      "baseStats": {
+        "maxHp": 250,
+        "maxShield": 150,
+        "moveSpeed": 6.5,
+        "armor": 0.3,
+        "hackingSpeed": 0.5,
+        "drivingHandling": 0.8
+      },
+      "defaultWeaponId": "wpn_rotary_cannon",
+      "ability": {
+        "id": "ab_energy_shield",
+        "name": "Escudo Balístico de Energía",
+        "cooldown": 14,
+        "duration": 5,
+        "description": "Despliega un escudo frontal que absorbe el 85% del daño proyectil."
+      },
+      "implants": [
+        "imp_subdermal_plating"
+      ]
+    },
+    {
+      "id": "runner_val",
+      "name": "Val",
+      "role": "netrunner",
+      "title": "Infiltradora Netrunner",
+      "baseStats": {
+        "maxHp": 130,
+        "maxShield": 100,
+        "moveSpeed": 9.2,
+        "armor": 0.05,
+        "hackingSpeed": 2.0,
+        "drivingHandling": 1.1
+      },
+      "defaultWeaponId": "wpn_emp_smg",
+      "ability": {
+        "id": "ab_override_protocol",
+        "name": "Sobrecarga de Red",
+        "cooldown": 12,
+        "duration": 8,
+        "description": "Hackea torretas enemigas cercanas para que luchen por ti o reduce 1 estrella de búsqueda policial."
+      },
+      "implants": [
+        "imp_neural_deck"
+      ]
+    },
+    {
+      "id": "runner_kai",
+      "name": "Kai",
+      "role": "smuggler",
+      "title": "Piloto Contrabandista",
+      "baseStats": {
+        "maxHp": 170,
+        "maxShield": 80,
+        "moveSpeed": 8.5,
+        "armor": 0.15,
+        "hackingSpeed": 1.0,
+        "drivingHandling": 1.6
+      },
+      "defaultWeaponId": "wpn_plasma_shotgun",
+      "ability": {
+        "id": "ab_hotwire_turbo",
+        "name": "Puenteo y Nitro",
+        "cooldown": 10,
+        "duration": 4,
+        "description": "Roba vehículos cerrados instantáneamente y otorga turbo con embestida de daño doble."
+      },
+      "implants": [
+        "imp_reflex_booster"
+      ]
+    },
+    {
+      "id": "runner_chip",
+      "name": "Chip",
+      "role": "medic",
+      "title": "Bio-Técnica y Dron",
+      "baseStats": {
+        "maxHp": 150,
+        "maxShield": 120,
+        "moveSpeed": 8.0,
+        "armor": 0.1,
+        "hackingSpeed": 1.4,
+        "drivingHandling": 1.0
+      },
+      "defaultWeaponId": "wpn_pulse_carbine",
+      "ability": {
+        "id": "ab_nanite_drone",
+        "name": "Dron de Reparación y Escaneo",
+        "cooldown": 15,
+        "duration": 7,
+        "description": "Libera un dron que regenera salud/escudos del escuadrón o repara el vehículo actual."
+      },
+      "implants": [
+        "imp_nano_injector"
+      ]
+    }
+  ],
+  "weapons": [
+    {
+      "id": "wpn_rotary_cannon",
+      "name": "Cañón Rotativo Vulcan-X",
+      "type": "heavy",
+      "damage": 18,
+      "fireRate": 11,
+      "magazineSize": 120,
+      "reloadTime": 2.8,
+      "projectileSpeed": 48,
+      "spread": 0.12,
+      "cost": 1200
+    },
+    {
+      "id": "wpn_emp_smg",
+      "name": "Subfusil PEM Viper",
+      "type": "smg",
+      "damage": 14,
+      "fireRate": 14,
+      "magazineSize": 40,
+      "reloadTime": 1.3,
+      "projectileSpeed": 52,
+      "spread": 0.08,
+      "bonusVsShield": 1.5,
+      "cost": 750
+    },
+    {
+      "id": "wpn_plasma_shotgun",
+      "name": "Escopeta de Plasma Striker",
+      "type": "shotgun",
+      "damage": 22,
+      "pellets": 6,
+      "fireRate": 1.8,
+      "magazineSize": 8,
+      "reloadTime": 1.9,
+      "projectileSpeed": 40,
+      "spread": 0.24,
+      "cost": 900
+    },
+    {
+      "id": "wpn_pulse_carbine",
+      "name": "Carabina de Pulso Aegis",
+      "type": "rifle",
+      "damage": 26,
+      "fireRate": 6.5,
+      "magazineSize": 30,
+      "reloadTime": 1.6,
+      "projectileSpeed": 60,
+      "spread": 0.04,
+      "cost": 850
+    },
+    {
+      "id": "wpn_flamethrower",
+      "name": "Lanzallamas Termita",
+      "type": "special",
+      "damage": 12,
+      "fireRate": 20,
+      "magazineSize": 100,
+      "reloadTime": 2.4,
+      "projectileSpeed": 24,
+      "spread": 0.3,
+      "cost": 1100
+    },
+    {
+      "id": "wpn_railgun",
+      "name": "Rifle Riel Gauss-9",
+      "type": "heavy",
+      "damage": 140,
+      "fireRate": 0.9,
+      "magazineSize": 5,
+      "reloadTime": 2.5,
+      "projectileSpeed": 95,
+      "spread": 0.0,
+      "piercing": true,
+      "cost": 2200
+    }
+  ],
+  "implants": [
+    {
+      "id": "imp_subdermal_plating",
+      "name": "Blindaje Subdérmico",
+      "effect": "+40 HP máximo y +10% resistencia balística",
+      "cost": 600
+    },
+    {
+      "id": "imp_neural_deck",
+      "name": "Ciberdeck Neuronal Mk.II",
+      "effect": "-25% tiempo de enfriamiento de habilidades",
+      "cost": 700
+    },
+    {
+      "id": "imp_reflex_booster",
+      "name": "Acelerador de Reflejos",
+      "effect": "+15% velocidad de movimiento y recarga rápida",
+      "cost": 650
+    },
+    {
+      "id": "imp_nano_injector",
+      "name": "Inyector de Nanobots",
+      "effect": "Regenera 3 HP/s fuera de combate",
+      "cost": 600
+    }
+  ]
+}
