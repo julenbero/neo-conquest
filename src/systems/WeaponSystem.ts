@@ -188,8 +188,30 @@ export class WeaponSystem {
     this.scene.physics.add.collider(
       this.bullets,
       buildings,
-      this.handleBulletBuildingCollision,
+      this.handleBulletImpact,
       this.canBulletCollide,
+      this,
+    );
+  }
+
+  /**
+   * Registra el impacto de las balas contra un vehículo.
+   * `shouldIgnore` permite ignorar los impactos contra el vehículo que el
+   * jugador está conduciendo.
+   */
+  registerVehicleCollisions(
+    vehicle: Phaser.Physics.Arcade.Sprite,
+    shouldIgnore: () => boolean,
+  ): void {
+    this.scene.physics.add.overlap(
+      this.bullets,
+      vehicle,
+      (...targets) => {
+        if (!shouldIgnore()) {
+          this.handleBulletImpact(...targets);
+        }
+      },
+      (...targets) => !shouldIgnore() && this.canBulletCollide(...targets),
       this,
     );
   }
@@ -355,10 +377,10 @@ export class WeaponSystem {
     }
   }
 
-  private handleBulletBuildingCollision(
-    collisionTarget: ArcadeCollisionTarget,
+  private handleBulletImpact(
+    ...targets: ArcadeCollisionTarget[]
   ): void {
-    const bullet = this.resolveBullet(collisionTarget);
+    const bullet = this.resolveBullet(...targets);
 
     if (bullet) {
       this.despawnBullet(bullet);
@@ -366,8 +388,8 @@ export class WeaponSystem {
   }
 
   /** Evita que balas inactivas o con el cuerpo deshabilitado colisionen. */
-  private canBulletCollide(collisionTarget: ArcadeCollisionTarget): boolean {
-    const bullet = this.resolveBullet(collisionTarget);
+  private canBulletCollide(...targets: ArcadeCollisionTarget[]): boolean {
+    const bullet = this.resolveBullet(...targets);
 
     if (!bullet) {
       return false;
@@ -377,20 +399,27 @@ export class WeaponSystem {
     return bullet.active && body !== null && body.enable;
   }
 
+  /**
+   * Resuelve la bala implicada en una colisión. Phaser puede entregar los
+   * argumentos en distinto orden según si colisiona grupo-grupo o grupo-sprite,
+   * así que se comprueban todos.
+   */
   private resolveBullet(
-    collisionTarget: ArcadeCollisionTarget,
+    ...targets: ArcadeCollisionTarget[]
   ): Phaser.Physics.Arcade.Image | null {
-    const gameObject =
-      collisionTarget instanceof Phaser.Physics.Arcade.Body ||
-      collisionTarget instanceof Phaser.Physics.Arcade.StaticBody
-        ? collisionTarget.gameObject
-        : collisionTarget;
+    for (const target of targets) {
+      const gameObject =
+        target instanceof Phaser.Physics.Arcade.Body ||
+        target instanceof Phaser.Physics.Arcade.StaticBody
+          ? target.gameObject
+          : target;
 
-    if (
-      gameObject instanceof Phaser.GameObjects.GameObject &&
-      this.bullets.contains(gameObject)
-    ) {
-      return gameObject as Phaser.Physics.Arcade.Image;
+      if (
+        gameObject instanceof Phaser.GameObjects.GameObject &&
+        this.bullets.contains(gameObject)
+      ) {
+        return gameObject as Phaser.Physics.Arcade.Image;
+      }
     }
 
     return null;

@@ -111,6 +111,7 @@ export class VehicleSystem {
     this.vehicle = scene.physics.add.sprite(x, y, VEHICLE_TEXTURE_KEY);
     this.vehicle.setDepth(8);
     this.vehicle.setCollideWorldBounds(true);
+    this.vehicle.setImmovable(true);
 
     const body = this.vehicle.body as Phaser.Physics.Arcade.Body;
     body.setAllowGravity(false);
@@ -136,6 +137,11 @@ export class VehicleSystem {
 
   get isDriving(): boolean {
     return this.driving;
+  }
+
+  /** Sprite físico del vehículo, para colisiones externas. */
+  get sprite(): Phaser.Physics.Arcade.Sprite {
+    return this.vehicle;
   }
 
   update(delta: number): void {
@@ -176,6 +182,7 @@ export class VehicleSystem {
 
     this.driving = true;
     this.lastToggleAt = now;
+    this.vehicle.setImmovable(false);
 
     this.player.setControlsEnabled(false);
     this.player.setVisible(false);
@@ -204,6 +211,7 @@ export class VehicleSystem {
 
     this.driving = false;
     this.lastToggleAt = now;
+    this.vehicle.setImmovable(true);
 
     vehicleBody.stop();
     vehicleBody.setAcceleration(0, 0);

@@ -65,6 +65,20 @@ export class StreetActionScene extends Phaser.Scene {
       450,
     );
 
+    // El jugador no puede atravesar el vehículo cuando va a pie.
+    this.physics.add.collider(
+      this.player,
+      this.vehicleSystem.sprite,
+      undefined,
+      () => !this.vehicleSystem.isDriving,
+    );
+
+    // Las balas impactan en el auto salvo cuando el jugador lo conduce.
+    this.weaponSystem.registerVehicleCollisions(
+      this.vehicleSystem.sprite,
+      () => this.vehicleSystem.isDriving,
+    );
+
     this.createSceneLabel();
   }
 
