@@ -1,7 +1,12 @@
 import Phaser from 'phaser';
+import squadData from '../data/squad.json';
 
 const PLAYER_TEXTURE_KEY = 'player-runner';
 const PLAYER_SIZE = 32;
+
+/** Valores de reserva si squad.json no contiene datos válidos. */
+const DEFAULT_MAX_HP = 100;
+const DEFAULT_MAX_SHIELD = 50;
 
 /** Velocidad de desplazamiento en píxeles por segundo. */
 const MOVE_SPEED = 240;
@@ -16,6 +21,38 @@ interface MovementKeys {
   right: Phaser.Input.Keyboard.Key;
 }
 
+interface RawRunnerStats {
+  maxHp?: unknown;
+  maxShield?: unknown;
+}
+
+interface RawRunner {
+  baseStats?: RawRunnerStats;
+}
+
+interface RawSquadData {
+  runners?: RawRunner[];
+}
+
+function toPositiveNumber(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? value
+    : fallback;
+}
+
+/**
+ * Lee HP y escudo iniciales del primer runner de squad.json (Rex por defecto).
+ */
+function loadInitialStats(): { maxHp: number; maxShield: number } {
+  const data = squadData as unknown as RawSquadData;
+  const baseStats = data.runners?.[0]?.baseStats;
+
+  return {
+    maxHp: toPositiveNumber(baseStats?.maxHp, DEFAULT_MAX_HP),
+    maxShield: toPositiveNumber(baseStats?.maxShield, DEFAULT_MAX_SHIELD),
+  };
+}
+
 /**
  * PlayerController
  *
@@ -26,6 +63,15 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
   private readonly keys: MovementKeys;
   private readonly moveDirection = new Phaser.Math.Vector2();
   private controlsEnabled = true;
+
+  /** Puntos de vida máximos del runner. */
+  readonly maxHp: number;
+  /** Escudo máximo del runner. */
+  readonly maxShield: number;
+  /** Puntos de vida actuales. */
+  hp: number;
+  /** Escudo actual; absorbe daño antes que la vida. */
+  shield: number;
 
   /**
    * Genera una sola vez la textura procedural del jugador:
@@ -64,6 +110,12 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
   constructor(scene: Phaser.Scene, x: number, y: number) {
     super(scene, x, y, PLAYER_TEXTURE_KEY);
 
+    const { maxHp, maxShield } = loadInitialStats();
+    this.maxHp = maxHp;
+    this.maxShield = maxShield;
+    this.hp = maxHp;
+    this.shield = maxShield;
+
     scene.add.existing(this);
     scene.physics.add.existing(this);
 
@@ -92,6 +144,24 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
 
     if (!enabled) {
       this.setVelocity(0, 0);
+    }
+  }
+
+  /**
+   * Aplica daño: el escudo absorbe primero y el resto descuenta HP.
+   * Ignora cantidades no finitas o no positivas.
+   */
+  takeDamage(amount: number): void {
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return;
+    }
+
+    const shieldDamage = Math.min(this.shield, amount);
+    this.shield -= shieldDamage;
+
+    const hpDamage = amount - shieldDamage;
+    if (hpDamage > 0) {
+      this.hp = Math.max(0, this.hp - hpDamage);
     }
   }
 

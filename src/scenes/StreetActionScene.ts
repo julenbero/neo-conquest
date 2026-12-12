@@ -20,19 +20,170 @@ const CITY_GRID = 6;
 
 const NEON_COLORS = [0x22d3ee, 0xff2bd6, 0xa855f7];
 
+/** Dummies de prueba: objetivo estático con barra de vida. */
+const DUMMY_TEXTURE_KEY = 'dummy-target';
+const DUMMY_SIZE = 26;
+const DUMMY_HP = 140;
+const DUMMY_BAR_WIDTH = 34;
+const DUMMY_BAR_HEIGHT = 5;
+
+/** Daño por atropello: requiere velocidad mínima y escala con la velocidad. */
+const VEHICLE_RAM_MIN_SPEED = 180;
+const VEHICLE_RAM_INSTANT_SPEED = 320;
+const VEHICLE_RAM_DAMAGE_PER_SPEED = 0.5;
+const VEHICLE_RAM_COOLDOWN_MS = 400;
+
+const DUMMY_HIT_FLASH_MS = 70;
+/**
+ * Objetivo estático de prueba. Muestra una barra de vida simple encima,
+ * destella al recibir daño y se destruye al quedarse sin HP.
+ */
+class DummyTarget extends Phaser.Physics.Arcade.Sprite {
+  readonly maxHp = DUMMY_HP;
+  hp = DUMMY_HP;
+
+  private readonly barBack: Phaser.GameObjects.Rectangle;
+  private readonly barFill: Phaser.GameObjects.Rectangle;
+  private lastRamAt = -Infinity;
+  private flashTimer?: Phaser.Time.TimerEvent;
+
+  static ensureTexture(scene: Phaser.Scene): void {
+    if (scene.textures.exists(DUMMY_TEXTURE_KEY)) {
+      return;
+    }
+
+    const graphics = scene.make.graphics({ x: 0, y: 0 }, false);
+
+    // Sombra.
+    graphics.fillStyle(0x000000, 0.35);
+    graphics.fillCircle(13, 14, 12);
+
+    // Cuerpo y borde del dummy.
+    graphics.fillStyle(0x2a0f1a, 1);
+    graphics.fillCircle(13, 13, 11);
+    graphics.lineStyle(2, 0xff2bd6, 0.95);
+    graphics.strokeCircle(13, 13, 11);
+
+    // Anillo interior.
+    graphics.lineStyle(1, 0xff6b6b, 0.65);
+    graphics.strokeCircle(13, 13, 6);
+
+    // Ojo central.
+    graphics.fillStyle(0xfca5a5, 1);
+    graphics.fillCircle(13, 13, 3);
+
+    graphics.generateTexture(DUMMY_TEXTURE_KEY, DUMMY_SIZE, DUMMY_SIZE);
+    graphics.destroy();
+  }
+
+  constructor(scene: Phaser.Scene, x: number, y: number) {
+    super(scene, x, y, DUMMY_TEXTURE_KEY);
+    scene.add.existing(this);
+
+    this.setDepth(9);
+
+    this.barBack = scene.add
+      .rectangle(x, y - 24, DUMMY_BAR_WIDTH, DUMMY_BAR_HEIGHT, 0x0b0f19, 0.92)
+      .setStrokeStyle(1, 0x64748b, 0.9)
+      .setDepth(11);
+
+    this.barFill = scene.add
+      .rectangle(
+        x - DUMMY_BAR_WIDTH / 2 + 1,
+        y - 24,
+        DUMMY_BAR_WIDTH - 2,
+        DUMMY_BAR_HEIGHT - 2,
+        0x22c55e,
+        1,
+      )
+      .setOrigin(0, 0.5)
+      .setDepth(12);
+  }
+
+  /** Aplica daño, actualiza la barra y devuelve true si ha sido destruido. */
+  applyDamage(amount: number): boolean {
+    if (!this.active || !Number.isFinite(amount) || amount <= 0) {
+      return false;
+    }
+
+    this.hp = Math.max(0, this.hp - amount);
+    const ratio = this.hp / this.maxHp;
+
+    this.barFill.setScale(ratio, 1);
+    this.barFill.setFillStyle(
+      ratio > 0.5 ? 0x22c55e : ratio > 0.25 ? 0xf59e0b : 0xef4444,
+    );
+
+    this.flash();
+
+    if (this.hp <= 0) {
+      this.destroyTarget();
+      return true;
+    }
+
+    return false;
+  }
+
+  /** El atropello solo puede aplicarse una vez por ventana de tiempo. */
+  canRam(now: number): boolean {
+    return this.active && now - this.lastRamAt >= VEHICLE_RAM_COOLDOWN_MS;
+  }
+
+  markRam(now: number): void {
+    this.lastRamAt = now;
+  }
+
+  private flash(): void {
+    this.flashTimer?.remove(false);
+    this.setTintFill(0xffffff);
+
+    this.flashTimer = this.scene.time.delayedCall(
+      DUMMY_HIT_FLASH_MS,
+      () => {
+        if (this.active) {
+          this.clearTint();
+        }
+      },
+    );
+  }
+
+  private destroyTarget(): void {
+    if (!this.active) {
+      return;
+    }
+
+    // Desactiva el cuerpo de inmediato para que no reciba más impactos.
+    const body = this.body as Phaser.Physics.Arcade.StaticBody | null;
+    if (body) {
+      body.enable = false;
+    }
+
+    this.setActive(false);
+    this.setVisible(false);
+    this.barBack.destroy();
+    this.barFill.destroy();
+
+    // El sprite se elimina al final del frame para no romper la iteración
+    // de colisiones de Arcade en curso.
+    this.scene.time.delayedCall(0, () => this.destroy());
+  }
+}
+
 /**
  * StreetActionScene
  *
  * Escena táctica cenital (estilo GTA 2 + Cyberdogs).
  * Contiene el escenario base: asfalto con cuadrícula neón, manzanas de
- * edificios con colisión estática, jugador y un vehículo conducido con `E`.
- * Todavía no hay enemigos.
+ * edificios con colisión estática, jugador, vehículo conducido con `E` y
+ * tres dummies de prueba para validar combate y atropellos.
  */
 export class StreetActionScene extends Phaser.Scene {
   private buildings!: Phaser.Physics.Arcade.StaticGroup;
   private player!: PlayerController;
   private vehicleSystem!: VehicleSystem;
   private weaponSystem!: WeaponSystem;
+  private dummies!: Phaser.Physics.Arcade.StaticGroup;
+  private hudText!: Phaser.GameObjects.Text;
 
   constructor() {
     super({ key: 'StreetActionScene' });
@@ -79,7 +230,10 @@ export class StreetActionScene extends Phaser.Scene {
       () => this.vehicleSystem.isDriving,
     );
 
+    this.createDummyTargets();
+    this.connectDummyCollisions();
     this.createSceneLabel();
+    this.createDebugHud();
   }
 
   update(_time: number, delta: number): void {
@@ -87,6 +241,7 @@ export class StreetActionScene extends Phaser.Scene {
     this.player.update(delta);
     this.vehicleSystem.update(delta);
     this.weaponSystem.update(delta);
+    this.updateDebugHud();
   }
 
   /** Pinta el asfalto, la cuadrícula sutil y las líneas de las calles. */
@@ -261,6 +416,90 @@ export class StreetActionScene extends Phaser.Scene {
         y1 + uy * end,
       );
     }
+  }
+
+  /**
+   * Coloca tres dummies en calles despejadas cerca del punto de partida.
+   */
+  private createDummyTargets(): void {
+    DummyTarget.ensureTexture(this);
+    this.dummies = this.physics.add.staticGroup();
+
+    const positions = [
+      { x: 800, y: 450 },
+      { x: 800, y: 800 },
+      { x: 450, y: 800 },
+    ];
+
+    for (const position of positions) {
+      const dummy = new DummyTarget(this, position.x, position.y);
+      this.dummies.add(dummy);
+    }
+  }
+
+  /** Conecta las balas y el vehículo con los dummies. */
+  private connectDummyCollisions(): void {
+    this.weaponSystem.registerTargetCollisions(this.dummies, (target) => {
+      const dummy = target as DummyTarget;
+      dummy.applyDamage(this.weaponSystem.config.damage);
+    });
+
+    this.physics.add.overlap(
+      this.vehicleSystem.sprite,
+      this.dummies,
+      (_vehicle, target) => {
+        this.handleVehicleRam(target as DummyTarget);
+      },
+      () => this.vehicleSystem.speed > VEHICLE_RAM_MIN_SPEED,
+    );
+  }
+
+  /** Aplica daño de atropello proporcional a la velocidad del vehículo. */
+  private handleVehicleRam(dummy: DummyTarget): void {
+    const speed = this.vehicleSystem.speed;
+
+    if (speed <= VEHICLE_RAM_MIN_SPEED || !dummy.canRam(this.time.now)) {
+      return;
+    }
+
+    dummy.markRam(this.time.now);
+
+    const damage =
+      speed >= VEHICLE_RAM_INSTANT_SPEED
+        ? dummy.hp
+        : Math.max(1, Math.round(speed * VEHICLE_RAM_DAMAGE_PER_SPEED));
+
+    dummy.applyDamage(damage);
+  }
+
+  /** HUD fijo de depuración en la esquina superior izquierda. */
+  private createDebugHud(): void {
+    this.hudText = this.add
+      .text(16, 16, '', {
+        fontFamily: 'monospace',
+        fontSize: '15px',
+        color: '#e2e8f0',
+        lineSpacing: 4,
+        backgroundColor: 'rgba(2, 6, 23, 0.72)',
+        padding: { x: 10, y: 8 },
+      })
+      .setScrollFactor(0)
+      .setDepth(120);
+  }
+
+  private updateDebugHud(): void {
+    const weaponState = this.weaponSystem.state;
+    const ammo = weaponState.isReloading
+      ? 'RECARGANDO...'
+      : `${weaponState.ammo}/${this.weaponSystem.config.magazineSize}`;
+
+    this.hudText.setText([
+      `FPS: ${Math.round(this.game.loop.actualFps)}`,
+      `HP: ${this.player.hp}/${this.player.maxHp}  SHIELD: ${this.player.shield}/${this.player.maxShield}`,
+      `MUNICIÓN: ${ammo}`,
+      `ESTADO: ${this.vehicleSystem.isDriving ? 'EN VEHÍCULO' : 'A PIE'}`,
+      `DUMMIES RESTANTES: ${this.dummies.countActive(true)}`,
+    ]);
   }
 
   /** Etiqueta fija sobre la cámara para identificar la escena. */

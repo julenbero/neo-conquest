@@ -216,6 +216,35 @@ export class WeaponSystem {
     );
   }
 
+  /**
+   * Registra el impacto de las balas contra un grupo de objetivos (dummies).
+   * Cada impacto consume la bala y notifica al objetivo alcanzado.
+   */
+  registerTargetCollisions(
+    targets: Phaser.Physics.Arcade.StaticGroup,
+    onHit: (target: Phaser.GameObjects.GameObject) => void,
+  ): void {
+    this.scene.physics.add.overlap(
+      this.bullets,
+      targets,
+      (...collisionTargets) => {
+        const bullet = this.resolveBullet(...collisionTargets);
+        if (!bullet) {
+          return;
+        }
+
+        const target = this.resolveHitTarget(bullet, ...collisionTargets);
+        this.despawnBullet(bullet);
+
+        if (target) {
+          onHit(target);
+        }
+      },
+      (...collisionTargets) => this.canBulletCollide(...collisionTargets),
+      this,
+    );
+  }
+
   /** Configuración del arma equipada. */
   get config(): Readonly<WeaponConfig> {
     return this.weaponConfig;
@@ -408,21 +437,45 @@ export class WeaponSystem {
     ...targets: ArcadeCollisionTarget[]
   ): Phaser.Physics.Arcade.Image | null {
     for (const target of targets) {
-      const gameObject =
-        target instanceof Phaser.Physics.Arcade.Body ||
-        target instanceof Phaser.Physics.Arcade.StaticBody
-          ? target.gameObject
-          : target;
+      const gameObject = this.unwrapCollisionTarget(target);
 
-      if (
-        gameObject instanceof Phaser.GameObjects.GameObject &&
-        this.bullets.contains(gameObject)
-      ) {
+      if (gameObject && this.bullets.contains(gameObject)) {
         return gameObject as Phaser.Physics.Arcade.Image;
       }
     }
 
     return null;
+  }
+
+  /** Devuelve el objetivo que no es la bala dentro de una colisión. */
+  private resolveHitTarget(
+    bullet: Phaser.GameObjects.GameObject,
+    ...targets: ArcadeCollisionTarget[]
+  ): Phaser.GameObjects.GameObject | null {
+    for (const target of targets) {
+      const gameObject = this.unwrapCollisionTarget(target);
+
+      if (gameObject && gameObject !== bullet) {
+        return gameObject;
+      }
+    }
+
+    return null;
+  }
+
+  /** Extrae el GameObject de un cuerpo Arcade, si lo hay. */
+  private unwrapCollisionTarget(
+    target: ArcadeCollisionTarget,
+  ): Phaser.GameObjects.GameObject | null {
+    const gameObject =
+      target instanceof Phaser.Physics.Arcade.Body ||
+      target instanceof Phaser.Physics.Arcade.StaticBody
+        ? target.gameObject
+        : target;
+
+    return gameObject instanceof Phaser.GameObjects.GameObject
+      ? gameObject
+      : null;
   }
 
   private startReload(now: number): void {

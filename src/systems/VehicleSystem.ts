@@ -144,6 +144,12 @@ export class VehicleSystem {
     return this.vehicle;
   }
 
+  /** Velocidad actual del vehículo en píxeles por segundo. */
+  get speed(): number {
+    const body = this.vehicle.body as Phaser.Physics.Arcade.Body | null;
+    return body ? body.velocity.length() : 0;
+  }
+
   update(delta: number): void {
     const now = this.scene.time.now;
 
