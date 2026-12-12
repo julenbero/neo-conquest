@@ -30,6 +30,11 @@ const EXIT_OFFSET = 46;
 const TOGGLE_COOLDOWN_MS = 400;
 const MAX_DELTA_SECONDS = 0.05;
 
+/** Nitro de Kai: duplica velocidad y aceleración y deja una estela neón. */
+const NITRO_MULTIPLIER = 2;
+const NITRO_TRAIL_INTERVAL_MS = 45;
+const NITRO_TRAIL_FADE_MS = 320;
+
 interface VehicleKeys {
   up: Phaser.Input.Keyboard.Key;
   down: Phaser.Input.Keyboard.Key;
@@ -51,6 +56,8 @@ export class VehicleSystem {
   private readonly keys: VehicleKeys;
   private driving = false;
   private lastToggleAt = -Infinity;
+  private nitroUntil = 0;
+  private nitroTrailAccumulator = 0;
 
   /** Genera una sola vez la textura procedural del vehículo. */
   static ensureTexture(scene: Phaser.Scene): void {
@@ -155,6 +162,20 @@ export class VehicleSystem {
     return body ? body.speed : 0;
   }
 
+  /** Indica si el nitro de Kai está activo. */
+  get isNitroActive(): boolean {
+    return this.scene.time.now < this.nitroUntil;
+  }
+
+  /** Activa el nitro: duplica la velocidad máxima y la aceleración. */
+  activateNitro(durationMs: number): void {
+    if (!Number.isFinite(durationMs) || durationMs <= 0) {
+      return;
+    }
+
+    this.nitroUntil = Math.max(this.nitroUntil, this.scene.time.now + durationMs);
+  }
+
   update(delta: number): void {
     const now = this.scene.time.now;
 
@@ -171,7 +192,49 @@ export class VehicleSystem {
 
     if (this.driving) {
       this.updateDriving(delta);
+      this.updateNitroTrail(delta);
+    } else {
+      this.nitroTrailAccumulator = 0;
     }
+  }
+
+  /** Deja una estela de fantasmas neón mientras el nitro está activo. */
+  private updateNitroTrail(delta: number): void {
+    if (!this.isNitroActive) {
+      this.nitroTrailAccumulator = 0;
+      return;
+    }
+
+    this.nitroTrailAccumulator += delta;
+    while (this.nitroTrailAccumulator >= NITRO_TRAIL_INTERVAL_MS) {
+      this.nitroTrailAccumulator -= NITRO_TRAIL_INTERVAL_MS;
+      this.spawnNitroGhost();
+    }
+  }
+
+  private spawnNitroGhost(): void {
+    const ghost = this.scene.add
+      .rectangle(
+        this.vehicle.x,
+        this.vehicle.y,
+        VEHICLE_BODY_WIDTH,
+        VEHICLE_BODY_HEIGHT,
+        0x22d3ee,
+        0.3,
+      )
+      .setRotation(this.vehicle.rotation)
+      .setDepth(7)
+      .setBlendMode(Phaser.BlendModes.ADD);
+
+    this.scene.tweens.add({
+      targets: ghost,
+      alpha: 0,
+      scaleX: 0.6,
+      scaleY: 0.6,
+      duration: NITRO_TRAIL_FADE_MS,
+      ease: 'Cubic.easeOut',
+      onComplete: () => ghost.destroy(),
+    });
   }
 
   private tryEnterVehicle(now: number): void {
@@ -244,6 +307,13 @@ export class VehicleSystem {
     const body = this.vehicle.body as Phaser.Physics.Arcade.Body;
     const deltaSeconds = Math.min(delta / 1000, MAX_DELTA_SECONDS);
 
+    const nitroBoost = this.isNitroActive ? NITRO_MULTIPLIER : 1;
+    const maxForwardSpeed = MAX_FORWARD_SPEED * nitroBoost;
+    const maxReverseSpeed = MAX_REVERSE_SPEED * nitroBoost;
+    const acceleration = ACCELERATION * nitroBoost;
+
+    body.setMaxVelocity(maxForwardSpeed, maxForwardSpeed);
+
     const rotation = this.vehicle.rotation;
     const forwardX = Math.cos(rotation);
     const forwardY = Math.sin(rotation);
@@ -257,15 +327,16 @@ export class VehicleSystem {
 
     if (throttle) {
       body.setAcceleration(
-        forwardX * ACCELERATION,
-        forwardY * ACCELERATION,
+        forwardX * acceleration,
+        forwardY * acceleration,
       );
     } else if (brakeOrReverse) {
-      const acceleration =
-        forwardSpeed > 12 ? BRAKE_ACCELERATION : REVERSE_ACCELERATION;
+      const reverseAcceleration =
+        (forwardSpeed > 12 ? BRAKE_ACCELERATION : REVERSE_ACCELERATION) *
+        nitroBoost;
       body.setAcceleration(
-        -forwardX * acceleration,
-        -forwardY * acceleration,
+        -forwardX * reverseAcceleration,
+        -forwardY * reverseAcceleration,
       );
     } else {
       body.setAcceleration(0, 0);
@@ -298,8 +369,8 @@ export class VehicleSystem {
 
     forward = Phaser.Math.Clamp(
       forward,
-      -MAX_REVERSE_SPEED,
-      MAX_FORWARD_SPEED,
+      -maxReverseSpeed,
+      maxForwardSpeed,
     );
     lateral *= Math.exp(-LATERAL_GRIP * deltaSeconds);
 

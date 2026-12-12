@@ -20,11 +20,37 @@ const TURN_SPEED = 10;
 /** Color neón distintivo de cada runner (mismo orden que squad.json). */
 const RUNNER_COLORS = [0x22d3ee, 0xff2bd6, 0xa855f7, 0x22c55e];
 
+/** Multiplicador de velocidad del sprint de Kai cuando va a pie. */
+const SPRINT_SPEED_MULTIPLIER = 1.75;
+
+/** El escudo de Rex reduce el daño recibido un 80%. */
+const REX_SHIELD_DAMAGE_MULTIPLIER = 0.2;
+
+/** Valores de reserva si squad.json no define una habilidad válida. */
+const DEFAULT_ABILITY: RunnerAbility = {
+  id: 'ab_default',
+  name: 'Habilidad',
+  cooldown: 10,
+  duration: 4,
+  description: '',
+};
+
 interface MovementKeys {
   up: Phaser.Input.Keyboard.Key;
   down: Phaser.Input.Keyboard.Key;
   left: Phaser.Input.Keyboard.Key;
   right: Phaser.Input.Keyboard.Key;
+}
+
+/** Habilidad activa definida en squad.json. */
+export interface RunnerAbility {
+  id: string;
+  name: string;
+  /** Enfriamiento en segundos. */
+  cooldown: number;
+  /** Duración base del efecto en segundos. */
+  duration: number;
+  description: string;
 }
 
 /** Perfil estático de un runner cargado desde squad.json. */
@@ -41,6 +67,7 @@ export interface RunnerProfile {
   weaponId: string;
   color: number;
   textureKey: string;
+  ability: RunnerAbility;
 }
 
 /** Estado dinámico individual de cada runner. */
@@ -55,12 +82,21 @@ interface RawRunnerStats {
   moveSpeed?: unknown;
 }
 
+interface RawAbility {
+  id?: unknown;
+  name?: unknown;
+  cooldown?: unknown;
+  duration?: unknown;
+  description?: unknown;
+}
+
 interface RawRunner {
   id?: unknown;
   name?: unknown;
   role?: unknown;
   baseStats?: RawRunnerStats;
   defaultWeaponId?: unknown;
+  ability?: RawAbility;
 }
 
 interface RawSquadData {
@@ -83,6 +119,20 @@ function toRoleLabel(role: string): string {
   return role.length > 0
     ? role.charAt(0).toUpperCase() + role.slice(1)
     : 'Runner';
+}
+
+function loadAbility(raw: RawAbility | undefined): RunnerAbility {
+  if (!raw) {
+    return { ...DEFAULT_ABILITY };
+  }
+
+  return {
+    id: toStringValue(raw.id, DEFAULT_ABILITY.id),
+    name: toStringValue(raw.name, DEFAULT_ABILITY.name),
+    cooldown: toPositiveNumber(raw.cooldown, DEFAULT_ABILITY.cooldown),
+    duration: toPositiveNumber(raw.duration, DEFAULT_ABILITY.duration),
+    description: toStringValue(raw.description, DEFAULT_ABILITY.description),
+  };
 }
 
 /**
@@ -112,6 +162,7 @@ export function loadRunnerProfiles(): RunnerProfile[] {
       weaponId: toStringValue(raw.defaultWeaponId, ''),
       color: RUNNER_COLORS[index % RUNNER_COLORS.length]!,
       textureKey: `player-${id}`,
+      ability: loadAbility(raw.ability),
     };
   });
 
@@ -127,6 +178,7 @@ export function loadRunnerProfiles(): RunnerProfile[] {
       weaponId: '',
       color: RUNNER_COLORS[0]!,
       textureKey: 'player-runner_default',
+      ability: { ...DEFAULT_ABILITY },
     });
   }
 
@@ -145,9 +197,12 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
   private readonly moveDirection = new Phaser.Math.Vector2();
   private readonly profiles: RunnerProfile[];
   private readonly runnerStates: RunnerState[];
+  private readonly abilityReadyAt: number[];
   private controlsEnabled = true;
   private activeRunnerIndex = 0;
   private moveSpeed: number;
+  private shieldUntil = 0;
+  private sprintUntil = 0;
 
   /** Genera una textura procedural por runner con su color neón. */
   static ensureTextures(scene: Phaser.Scene): void {
@@ -198,6 +253,7 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
       hp: profile.maxHp,
       shield: profile.maxShield,
     }));
+    this.abilityReadyAt = this.profiles.map(() => 0);
     this.moveSpeed = this.profiles[0]!.moveSpeed;
 
     scene.add.existing(this);
@@ -267,6 +323,86 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
     return this.moveSpeed;
   }
 
+  /** Estado de la habilidad del runner activo para el HUD. */
+  getAbilityStatus(now: number): {
+    name: string;
+    cooldownRemaining: number;
+    ready: boolean;
+  } {
+    const readyAt = this.abilityReadyAt[this.activeRunnerIndex] ?? 0;
+    const cooldownRemaining = Math.max(0, (readyAt - now) / 1000);
+
+    return {
+      name: this.activeProfile.ability.name,
+      cooldownRemaining,
+      ready: cooldownRemaining <= 0,
+    };
+  }
+
+  /**
+   * Intenta activar la habilidad del runner activo. Si está lista, inicia su
+   * enfriamiento y devuelve el perfil para que la escena aplique el efecto.
+   */
+  tryActivateAbility(now: number): RunnerProfile | null {
+    const status = this.getAbilityStatus(now);
+
+    if (!status.ready) {
+      return null;
+    }
+
+    this.abilityReadyAt[this.activeRunnerIndex] =
+      now + this.activeProfile.ability.cooldown * 1000;
+
+    return this.activeProfile;
+  }
+
+  /** Activa el escudo frontal de Rex durante `durationMs`. */
+  activateShield(now: number, durationMs: number): void {
+    this.shieldUntil = now + durationMs;
+  }
+
+  isShieldActive(now: number): boolean {
+    return now < this.shieldUntil;
+  }
+
+  /** Restaura escudo al runner activo sin superar su máximo. */
+  restoreActiveShield(amount: number): void {
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return;
+    }
+
+    const state = this.runnerStates[this.activeRunnerIndex]!;
+    state.shield = Math.min(this.activeProfile.maxShield, state.shield + amount);
+  }
+
+  /** Activa el sprint de Kai a pie durante `durationMs`. */
+  activateSprint(now: number, durationMs: number): void {
+    this.sprintUntil = now + durationMs;
+  }
+
+  isSprintActive(now: number): boolean {
+    return now < this.sprintUntil;
+  }
+
+  /** Cura HP y escudo a todos los miembros del escuadrón. */
+  healSquad(hpAmount: number, shieldAmount: number): void {
+    for (let index = 0; index < this.runnerStates.length; index += 1) {
+      const state = this.runnerStates[index]!;
+      const profile = this.profiles[index]!;
+
+      if (Number.isFinite(shieldAmount) && shieldAmount > 0) {
+        state.shield = Math.min(
+          profile.maxShield,
+          state.shield + shieldAmount,
+        );
+      }
+
+      if (Number.isFinite(hpAmount) && hpAmount > 0) {
+        state.hp = Math.min(profile.maxHp, state.hp + hpAmount);
+      }
+    }
+  }
+
   /**
    * Activa un runner por índice conservando la posición y el cuerpo actuales.
    * Devuelve true si el cambio se ha aplicado.
@@ -284,6 +420,10 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
     const profile = this.activeProfile;
     this.moveSpeed = profile.moveSpeed;
     this.setTexture(profile.textureKey);
+
+    // Los efectos temporales pertenecen al runner que los activó.
+    this.shieldUntil = 0;
+    this.sprintUntil = 0;
 
     return true;
   }
@@ -306,11 +446,17 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
       return;
     }
 
+    // El escudo balístico de Rex reduce drásticamente el daño recibido.
+    const multiplier = this.isShieldActive(this.scene.time.now)
+      ? REX_SHIELD_DAMAGE_MULTIPLIER
+      : 1;
+    const effectiveDamage = amount * multiplier;
+
     const state = this.runnerStates[this.activeRunnerIndex]!;
-    const shieldDamage = Math.min(state.shield, amount);
+    const shieldDamage = Math.min(state.shield, effectiveDamage);
     state.shield -= shieldDamage;
 
-    const hpDamage = amount - shieldDamage;
+    const hpDamage = effectiveDamage - shieldDamage;
     if (hpDamage > 0) {
       state.hp = Math.max(0, state.hp - hpDamage);
     }
@@ -335,7 +481,12 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
 
     if (this.moveDirection.lengthSq() > 0) {
       // Normaliza para que las diagonales no sean más rápidas.
-      this.moveDirection.normalize().scale(this.moveSpeed);
+      const sprintMultiplier = this.isSprintActive(this.scene.time.now)
+        ? SPRINT_SPEED_MULTIPLIER
+        : 1;
+      this.moveDirection
+        .normalize()
+        .scale(this.moveSpeed * sprintMultiplier);
       this.setVelocity(this.moveDirection.x, this.moveDirection.y);
     } else {
       this.setVelocity(0, 0);

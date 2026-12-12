@@ -1,5 +1,8 @@
 import Phaser from 'phaser';
-import { PlayerController } from '../systems/PlayerController';
+import {
+  PlayerController,
+  type RunnerProfile,
+} from '../systems/PlayerController';
 import { VehicleSystem } from '../systems/VehicleSystem';
 import { WeaponSystem } from '../systems/WeaponSystem';
 
@@ -34,6 +37,18 @@ const VEHICLE_RAM_DAMAGE_PER_SPEED = 0.5;
 const VEHICLE_RAM_COOLDOWN_MS = 250;
 
 const DUMMY_HIT_FLASH_MS = 70;
+
+/** Habilidades activas del escuadrón. */
+const REX_SHIELD_DURATION_MS = 6000;
+const REX_SHIELD_RESTORE = 40;
+const VAL_EMP_RADIUS = 220;
+const VAL_EMP_DAMAGE = 70;
+const KAI_SPRINT_DURATION_MS = 3000;
+const CHIP_HEAL_INTERVAL_MS = 1000;
+const CHIP_HEAL_HP_PER_TICK = 6;
+const CHIP_HEAL_SHIELD_PER_TICK = 8;
+const CHIP_INITIAL_HEAL_HP = 20;
+const CHIP_INITIAL_HEAL_SHIELD = 25;
 /**
  * Objetivo estático de prueba. Muestra una barra de vida simple encima,
  * destella al recibir daño y se destruye al quedarse sin HP.
@@ -147,6 +162,22 @@ class DummyTarget extends Phaser.Physics.Arcade.Sprite {
     this.lastRamAt = now;
   }
 
+  /** Tinta el dummy de púrpura para representar el aturdimiento del EMP. */
+  applyStun(durationMs: number): void {
+    if (!this.active) {
+      return;
+    }
+
+    this.flashTimer?.remove(false);
+    this.setTintFill(0xa855f7);
+
+    this.flashTimer = this.scene.time.delayedCall(durationMs, () => {
+      if (this.active) {
+        this.clearTint();
+      }
+    });
+  }
+
   private flash(): void {
     this.flashTimer?.remove(false);
     this.setTintFill(0xffffff);
@@ -199,6 +230,13 @@ export class StreetActionScene extends Phaser.Scene {
   private dummies!: Phaser.Physics.Arcade.StaticGroup;
   private hudText!: Phaser.GameObjects.Text;
   private runnerKeys!: Phaser.Input.Keyboard.Key[];
+  private abilitySpaceKey!: Phaser.Input.Keyboard.Key;
+  private abilityQKey!: Phaser.Input.Keyboard.Key;
+  private shieldAura!: Phaser.GameObjects.Graphics;
+  private sprintAura!: Phaser.GameObjects.Arc;
+  private chipAura!: Phaser.GameObjects.Arc;
+  private chipAuraUntil = 0;
+  private chipHealAccumulator = 0;
 
   constructor() {
     super({ key: 'StreetActionScene' });
@@ -216,6 +254,7 @@ export class StreetActionScene extends Phaser.Scene {
     PlayerController.ensureTextures(this);
     this.player = new PlayerController(this, 450, 450);
     this.registerRunnerKeys();
+    this.registerAbilityKeys();
     this.physics.add.collider(this.player, this.buildings);
     this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
 
@@ -248,12 +287,15 @@ export class StreetActionScene extends Phaser.Scene {
 
     this.createDummyTargets();
     this.connectDummyCollisions();
+    this.createAbilityVisuals();
     this.createSceneLabel();
     this.createDebugHud();
   }
 
   update(_time: number, delta: number): void {
     this.updateRunnerSwitch();
+    this.updateAbilityInput();
+    this.updateAbilityEffects(delta);
     this.weaponSystem.setFiringEnabled(!this.vehicleSystem.isDriving);
     this.player.update(delta);
     this.vehicleSystem.update(delta);
@@ -301,6 +343,212 @@ export class StreetActionScene extends Phaser.Scene {
     }
 
     this.weaponSystem.equipWeapon(this.player.activeProfile.weaponId);
+  }
+
+  /** Teclas Space y Q para activar la habilidad del runner activo. */
+  private registerAbilityKeys(): void {
+    const keyboard = this.input.keyboard;
+    if (!keyboard) {
+      throw new Error('El plugin de teclado no está disponible.');
+    }
+
+    this.abilitySpaceKey = keyboard.addKey(
+      Phaser.Input.Keyboard.KeyCodes.SPACE,
+    );
+    this.abilityQKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.Q);
+  }
+
+  private updateAbilityInput(): void {
+    const spacePressed = Phaser.Input.Keyboard.JustDown(
+      this.abilitySpaceKey,
+    );
+    const qPressed = Phaser.Input.Keyboard.JustDown(this.abilityQKey);
+
+    if (!spacePressed && !qPressed) {
+      return;
+    }
+
+    const profile = this.player.tryActivateAbility(this.time.now);
+    if (profile) {
+      this.activateAbility(profile);
+    }
+  }
+
+  /** Aplica el efecto mecánico y visual de la habilidad del runner. */
+  private activateAbility(profile: RunnerProfile): void {
+    const now = this.time.now;
+
+    switch (profile.role) {
+      case 'tank': {
+        // Escudo Balístico: arco frontal que reduce el daño un 80%.
+        this.player.activateShield(now, REX_SHIELD_DURATION_MS);
+        this.player.restoreActiveShield(REX_SHIELD_RESTORE);
+        break;
+      }
+
+      case 'netrunner':
+      case 'hacker': {
+        // Overload / EMP: pulso que daña y aturde dummies cercanos.
+        this.triggerEmpPulse();
+        break;
+      }
+
+      case 'smuggler': {
+        if (this.vehicleSystem.isDriving) {
+          // Nitro: duplica velocidad y aceleración con estela neón.
+          this.vehicleSystem.activateNitro(profile.ability.duration * 1000);
+        } else {
+          // Sprint rápido a pie.
+          this.player.activateSprint(now, KAI_SPRINT_DURATION_MS);
+        }
+        break;
+      }
+
+      case 'medic': {
+        // Nano-Dron: cura al escuadrón al instante y durante un tiempo.
+        this.player.healSquad(
+          CHIP_INITIAL_HEAL_HP,
+          CHIP_INITIAL_HEAL_SHIELD,
+        );
+        this.chipAuraUntil = now + profile.ability.duration * 1000;
+        this.chipHealAccumulator = 0;
+        break;
+      }
+
+      default:
+        break;
+    }
+  }
+
+  private triggerEmpPulse(): void {
+    const origin = this.getActiveOrigin();
+
+    this.spawnEmpRing(origin.x, origin.y, 0x22d3ee, 0);
+    this.spawnEmpRing(origin.x, origin.y, 0xa855f7, 90);
+    this.cameras.main.shake(120, 0.004);
+
+    for (const target of this.dummies.getChildren()) {
+      const dummy = target as DummyTarget;
+      if (
+        !dummy.isAlive ||
+        Phaser.Math.Distance.Between(origin.x, origin.y, dummy.x, dummy.y) >
+          VAL_EMP_RADIUS
+      ) {
+        continue;
+      }
+
+      dummy.applyDamage(VAL_EMP_DAMAGE);
+      dummy.applyStun(400);
+    }
+  }
+
+  /** Anillo expansivo del EMP; `delay` permite encadenar dos colores. */
+  private spawnEmpRing(
+    x: number,
+    y: number,
+    color: number,
+    delay: number,
+  ): void {
+    const ring = this.add
+      .circle(x, y, VAL_EMP_RADIUS, color, 0)
+      .setStrokeStyle(4, color, 0.85)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(20)
+      .setScale(0.08)
+      .setAlpha(0);
+
+    this.tweens.add({
+      targets: ring,
+      scale: 1,
+      alpha: { from: 0.9, to: 0 },
+      delay,
+      duration: 480,
+      ease: 'Cubic.easeOut',
+      onComplete: () => ring.destroy(),
+    });
+  }
+
+  /** Crea las auras reutilizables de las habilidades. */
+  private createAbilityVisuals(): void {
+    this.shieldAura = this.add
+      .graphics()
+      .setDepth(11)
+      .setBlendMode(Phaser.BlendModes.ADD);
+
+    this.sprintAura = this.add
+      .circle(0, 0, 24, 0xa855f7, 0)
+      .setStrokeStyle(2, 0xa855f7, 0.85)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(9)
+      .setVisible(false);
+
+    this.chipAura = this.add
+      .circle(0, 0, 34, 0x22c55e, 0.14)
+      .setStrokeStyle(2, 0x22c55e, 0.75)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(9)
+      .setVisible(false);
+  }
+
+  /** Origen de los efectos: el jugador a pie o el vehículo al conducir. */
+  private getActiveOrigin(): Phaser.Physics.Arcade.Sprite {
+    return this.vehicleSystem.isDriving
+      ? this.vehicleSystem.sprite
+      : this.player;
+  }
+
+  /** Actualiza auras y efectos temporales de las habilidades. */
+  private updateAbilityEffects(delta: number): void {
+    const now = this.time.now;
+    const origin = this.getActiveOrigin();
+
+    // Arco frontal del escudo de Rex.
+    this.shieldAura.clear();
+    if (this.player.isShieldActive(now)) {
+      const halfArc = Math.PI / 3;
+      const start = origin.rotation - halfArc;
+      const end = origin.rotation + halfArc;
+
+      this.shieldAura.lineStyle(4, 0x22d3ee, 0.9);
+      this.shieldAura.beginPath();
+      this.shieldAura.arc(origin.x, origin.y, 30, start, end);
+      this.shieldAura.strokePath();
+
+      this.shieldAura.lineStyle(2, 0x7dd3fc, 0.5);
+      this.shieldAura.beginPath();
+      this.shieldAura.arc(origin.x, origin.y, 36, start, end);
+      this.shieldAura.strokePath();
+    }
+
+    // Aura del sprint de Kai.
+    if (this.player.isSprintActive(now)) {
+      this.sprintAura
+        .setPosition(this.player.x, this.player.y)
+        .setVisible(true)
+        .setAlpha(0.55 + 0.35 * Math.sin(now / 90));
+    } else {
+      this.sprintAura.setVisible(false);
+    }
+
+    // Aura y curación periódica del Nano-Dron de Chip.
+    if (now < this.chipAuraUntil) {
+      this.chipAura
+        .setPosition(origin.x, origin.y)
+        .setVisible(true)
+        .setAlpha(0.6 + 0.3 * Math.sin(now / 120));
+
+      this.chipHealAccumulator += delta;
+      while (this.chipHealAccumulator >= CHIP_HEAL_INTERVAL_MS) {
+        this.chipHealAccumulator -= CHIP_HEAL_INTERVAL_MS;
+        this.player.healSquad(
+          CHIP_HEAL_HP_PER_TICK,
+          CHIP_HEAL_SHIELD_PER_TICK,
+        );
+      }
+    } else {
+      this.chipAura.setVisible(false);
+      this.chipHealAccumulator = 0;
+    }
   }
 
   /** Pinta el asfalto, la cuadrícula sutil y las líneas de las calles. */
@@ -579,15 +827,20 @@ export class StreetActionScene extends Phaser.Scene {
   private updateDebugHud(): void {
     const weaponState = this.weaponSystem.state;
     const profile = this.player.activeProfile;
+    const ability = this.player.getAbilityStatus(this.time.now);
     const ammo = weaponState.isReloading
       ? 'RECARGANDO...'
       : `${weaponState.ammo}/${this.weaponSystem.config.magazineSize}`;
+    const abilityStatus = ability.ready
+      ? 'LISTA [SPACE/Q]'
+      : `${ability.cooldownRemaining.toFixed(1)}s`;
 
     this.hudText.setText([
       `FPS: ${Math.round(this.game.loop.actualFps)}`,
       `[${this.player.activeRunnerNumber}] ${profile.name.toUpperCase()} - ${profile.roleLabel}`,
       `HP: ${this.player.hp}/${this.player.maxHp}  SHIELD: ${this.player.shield}/${this.player.maxShield}`,
       `MUNICIÓN: ${ammo}`,
+      `HABILIDAD: ${ability.name} - ${abilityStatus}`,
       `ESTADO: ${this.vehicleSystem.isDriving ? 'EN VEHÍCULO' : 'A PIE'}`,
       `DUMMIES RESTANTES: ${this.dummies.countActive(true)}`,
     ]);
