@@ -37,7 +37,7 @@ const RAM_INSTANT_SPEED = 320;
 const RAM_DAMAGE_PER_SPEED = 0.5;
 const RAM_COOLDOWN_MS = 250;
 
-/** Seis enemigos repartidos por intersecciones de la ciudad. */
+/** Puntos de aparición en intersecciones; se usan los primeros según el despliegue. */
 const SPAWN_POINTS: ReadonlyArray<{ x: number; y: number }> = [
   { x: 800, y: 400 },
   { x: 400, y: 1200 },
@@ -45,6 +45,12 @@ const SPAWN_POINTS: ReadonlyArray<{ x: number; y: number }> = [
   { x: 1200, y: 1600 },
   { x: 1600, y: 400 },
   { x: 2000, y: 1200 },
+  { x: 1600, y: 800 },
+  { x: 800, y: 1600 },
+  { x: 2000, y: 800 },
+  { x: 400, y: 2000 },
+  { x: 1200, y: 2000 },
+  { x: 2000, y: 2000 },
 ];
 
 type EnemyState = 'PATROL' | 'CHASE';
@@ -241,6 +247,7 @@ export class EnemyAISystem {
     player: PlayerController,
     vehicleSystem: VehicleSystem,
     buildings: Phaser.Physics.Arcade.StaticGroup,
+    enemyCount = SPAWN_POINTS.length,
   ) {
     this.scene = scene;
     this.player = player;
@@ -256,7 +263,14 @@ export class EnemyAISystem {
       allowGravity: false,
     });
 
-    for (const spawn of SPAWN_POINTS) {
+    const total = Phaser.Math.Clamp(
+      Math.round(enemyCount),
+      1,
+      SPAWN_POINTS.length,
+    );
+
+    for (let index = 0; index < total; index += 1) {
+      const spawn = SPAWN_POINTS[index]!;
       const enemy = new Enemy(scene, spawn.x, spawn.y);
       this.enemies.add(enemy);
     }

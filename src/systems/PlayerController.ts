@@ -417,6 +417,19 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
     }
   }
 
+  /** Restaura por completo al escuadrón (reintento tras una derrota). */
+  restoreSquadHealth(): void {
+    for (let index = 0; index < this.runnerStates.length; index += 1) {
+      const state = this.runnerStates[index]!;
+      const profile = this.profiles[index]!;
+      state.hp = profile.maxHp;
+      state.shield = profile.maxShield;
+    }
+
+    this.shieldUntil = 0;
+    this.sprintUntil = 0;
+  }
+
   /**
    * Activa un runner por índice conservando la posición y el cuerpo actuales.
    * Devuelve true si el cambio se ha aplicado.

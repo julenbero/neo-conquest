@@ -75,3 +75,19 @@ export interface DistrictRoute {
   from: string;
   to: string;
 }
+
+/** Datos que StrategyScene envía a StreetActionScene al incursionar. */
+export interface IncursionData {
+  districtId: string;
+  districtName: string;
+  enemyTroops: number;
+  /** Id de la facción dueña del distrito. */
+  faction: string;
+  returnScene: string;
+}
+
+/** Resultado que StreetActionScene devuelve a StrategyScene. */
+export interface IncursionResult {
+  conquered: boolean;
+  districtId: string;
+}

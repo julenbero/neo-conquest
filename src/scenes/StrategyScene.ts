@@ -4,6 +4,8 @@ import type {
   District,
   DistrictRoute,
   Faction,
+  IncursionData,
+  IncursionResult,
   StrategyMapData,
 } from '../types/strategy';
 
@@ -22,11 +24,19 @@ const NODE_GLOW_RADIUS = 34;
 const FONT_FAMILY = 'monospace';
 const PLAYER_FALLBACK_COLOR = '#94a3b8';
 
+/** Puntos de acción que se reparten al entrar al mapa (un turno). */
+const REINFORCEMENT_POINTS_PER_TURN = 3;
+
+/** Guarnición inicial al conquistar un distrito. */
+const CONQUERED_GARRISON = 4;
+
 interface DistrictView {
   district: District;
   color: number;
   glow: Phaser.GameObjects.Arc;
   core: Phaser.GameObjects.Arc;
+  innerRing: Phaser.GameObjects.Arc;
+  badge: Phaser.GameObjects.Arc;
   name: Phaser.GameObjects.Text;
   garrison: Phaser.GameObjects.Text;
 }
@@ -71,9 +81,28 @@ export class StrategyScene extends Phaser.Scene {
   private panelFactionBonus!: Phaser.GameObjects.Text;
   private panelHint!: Phaser.GameObjects.Text;
   private readonly threatPips: Phaser.GameObjects.Rectangle[] = [];
+  private reinforcementPoints = REINFORCEMENT_POINTS_PER_TURN;
+  private pointsText!: Phaser.GameObjects.Text;
+  private incursionResult?: IncursionResult;
 
   constructor() {
     super({ key: 'StrategyScene' });
+  }
+
+  /** Recibe el desenlace de la incursión al volver de StreetActionScene. */
+  init(data?: Partial<IncursionResult>): void {
+    if (
+      data &&
+      typeof data.districtId === 'string' &&
+      typeof data.conquered === 'boolean'
+    ) {
+      this.incursionResult = {
+        districtId: data.districtId,
+        conquered: data.conquered,
+      };
+    } else {
+      this.incursionResult = undefined;
+    }
   }
 
   create(): void {
@@ -120,6 +149,10 @@ export class StrategyScene extends Phaser.Scene {
     if (initial) {
       this.selectDistrict(initial.id);
     }
+
+    this.reinforcementPoints = REINFORCEMENT_POINTS_PER_TURN;
+    this.updatePointsDisplay();
+    this.applyIncursionResult();
   }
 
   private drawBackground(): void {
@@ -218,6 +251,15 @@ export class StrategyScene extends Phaser.Scene {
           color: '#64748b',
         },
       )
+      .setOrigin(1, 0)
+      .setDepth(10);
+
+    this.pointsText = this.add
+      .text(1256, 60, '', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '11px',
+        color: '#fbbf24',
+      })
       .setOrigin(1, 0)
       .setDepth(10);
   }
@@ -349,7 +391,7 @@ export class StrategyScene extends Phaser.Scene {
         .setStrokeStyle(2, color, 0.95)
         .setDepth(5);
 
-      this.add
+      const innerRing = this.add
         .circle(x, y, NODE_RADIUS - 8, 0x000000, 0)
         .setStrokeStyle(1, color, 0.4)
         .setDepth(5);
@@ -364,7 +406,7 @@ export class StrategyScene extends Phaser.Scene {
         .setOrigin(0.5)
         .setDepth(6);
 
-      this.add
+      const badge = this.add
         .circle(x + 20, y - 20, 10, 0x0b1220, 1)
         .setStrokeStyle(1, color, 0.9)
         .setDepth(6);
@@ -416,6 +458,8 @@ export class StrategyScene extends Phaser.Scene {
         color,
         glow,
         core,
+        innerRing,
+        badge,
         name,
         garrison,
       });
@@ -728,6 +772,16 @@ export class StrategyScene extends Phaser.Scene {
       return;
     }
 
+    if (this.reinforcementPoints <= 0) {
+      this.panelHint
+        .setText('Sin puntos de acción este turno.')
+        .setColor('#f59e0b');
+      return;
+    }
+
+    this.reinforcementPoints -= 1;
+    this.updatePointsDisplay();
+
     district.garrison += 1;
 
     const view = this.districtViews.find(
@@ -737,7 +791,9 @@ export class StrategyScene extends Phaser.Scene {
 
     this.updatePanel(district);
     this.panelHint
-      .setText('Guarnición reforzada (+1 tropa).')
+      .setText(
+        `Guarnición reforzada (+1 tropa) · ${this.reinforcementPoints} puntos restantes.`,
+      )
       .setColor('#34d399');
   }
 
@@ -750,12 +806,127 @@ export class StrategyScene extends Phaser.Scene {
       return;
     }
 
+    if (this.getFaction(district.owner).isPlayer) {
+      this.panelHint
+        .setText('Elige un distrito rival para incursionar.')
+        .setColor('#f59e0b');
+      return;
+    }
+
     this.panelHint
       .setText(`Desplegando escuadrón en ${this.shortCode(district)}...`)
       .setColor('#22d3ee');
 
+    const payload: IncursionData = {
+      districtId: district.id,
+      districtName: district.name,
+      enemyTroops: district.garrison,
+      faction: district.owner,
+      returnScene: 'StrategyScene',
+    };
+
     this.time.delayedCall(180, () => {
-      this.scene.start('StreetActionScene', { districtId: district.id });
+      this.scene.start('StreetActionScene', payload);
+    });
+  }
+
+  private updatePointsDisplay(): void {
+    if (!this.pointsText) {
+      return;
+    }
+
+    this.pointsText
+      .setText(`PUNTOS DE ACCIÓN ${this.reinforcementPoints}`)
+      .setColor(this.reinforcementPoints > 0 ? '#fbbf24' : '#64748b');
+  }
+
+  /** Aplica el desenlace de la última incursión al mapa. */
+  private applyIncursionResult(): void {
+    const result = this.incursionResult;
+    this.incursionResult = undefined;
+
+    if (!result) {
+      return;
+    }
+
+    const district = this.districtsById.get(result.districtId);
+    if (!district) {
+      return;
+    }
+
+    if (result.conquered) {
+      const playerFaction = this.mapData.factions.find(
+        (faction) => faction.isPlayer,
+      );
+
+      if (playerFaction) {
+        district.owner = playerFaction.id;
+      }
+      district.garrison = CONQUERED_GARRISON;
+
+      this.refreshDistrictVisuals(district);
+      this.selectDistrict(district.id);
+      this.showBanner(
+        `DISTRITO CONQUISTADO · ${this.shortCode(district)}`,
+        '#34d399',
+      );
+    } else {
+      district.garrison = Math.max(1, district.garrison - 1);
+
+      this.refreshDistrictVisuals(district);
+      if (this.selectedId === district.id) {
+        this.selectDistrict(district.id);
+      }
+      this.showBanner(
+        `INCURSIÓN FALLIDA · ${this.shortCode(district)}`,
+        '#f87171',
+      );
+    }
+  }
+
+  /** Repinta un nodo tras cambiar de dueño o de guarnición. */
+  private refreshDistrictVisuals(district: District): void {
+    const view = this.districtViews.find(
+      (entry) => entry.district.id === district.id,
+    );
+
+    if (!view) {
+      return;
+    }
+
+    const color = toColor(this.getFaction(district.owner).color);
+    const selected = this.selectedId === district.id;
+
+    view.color = color;
+    view.glow.setFillStyle(color, selected ? 0.35 : 0.12);
+    view.core.setStrokeStyle(selected ? 3 : 2, color, selected ? 1 : 0.95);
+    view.innerRing.setStrokeStyle(1, color, 0.4);
+    view.badge.setStrokeStyle(1, color, 0.9);
+    view.garrison.setText(String(district.garrison));
+
+    this.drawRoutes(this.selectedId ?? undefined);
+  }
+
+  private showBanner(message: string, color: string): void {
+    const banner = this.add
+      .text(480, 116, message, {
+        fontFamily: FONT_FAMILY,
+        fontSize: '17px',
+        color,
+        fontStyle: 'bold',
+      })
+      .setOrigin(0.5)
+      .setDepth(50)
+      .setShadow(0, 0, color, 10, true, true);
+
+    this.tweens.add({
+      targets: banner,
+      alpha: 0,
+      y: 100,
+      delay: 2200,
+      duration: 600,
+      ease: 'Cubic.easeIn',
+      onComplete: () => banner.destroy(),
     });
   }
 

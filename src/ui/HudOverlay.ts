@@ -37,6 +37,8 @@ export interface HudState {
   vehicleMaxHp: number;
   enemiesRemaining: number;
   weaponName: string;
+  /** Nombre del distrito en el que se libra la acción. */
+  districtName: string;
 }
 
 interface CardRefs {
@@ -286,6 +288,7 @@ export class HudOverlay {
   private readonly canvas: HTMLCanvasElement;
   private readonly root: HTMLDivElement;
   private readonly cards: CardRefs[] = [];
+  private readonly sectorCaption: HTMLElement;
   private readonly enemiesValue: HTMLElement;
   private readonly ammoBox: HTMLDivElement;
   private readonly ammoValue: HTMLElement;
@@ -310,6 +313,7 @@ export class HudOverlay {
     const caption = document.createElement('span');
     caption.className = 'ndc-caption';
     caption.textContent = 'Sector 07 // Calle';
+    this.sectorCaption = caption;
     sector.appendChild(caption);
 
     const enemies = document.createElement('div');
@@ -378,6 +382,7 @@ export class HudOverlay {
       state.driving ? 1 : 0,
       Math.ceil(state.vehicleHp),
       state.weaponName,
+      state.districtName,
       ...state.runners.map(
         (runner) =>
           `${runner.active ? 1 : 0}:${Math.ceil(runner.hp)}:${Math.ceil(
@@ -392,6 +397,7 @@ export class HudOverlay {
     this.lastSignature = signature;
 
     this.enemiesValue.textContent = String(state.enemiesRemaining);
+    this.sectorCaption.textContent = state.districtName.toUpperCase();
 
     for (const runner of state.runners) {
       const card = this.cards[runner.index];

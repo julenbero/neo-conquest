@@ -7,6 +7,7 @@ import { VehicleSystem } from '../systems/VehicleSystem';
 import { WeaponSystem } from '../systems/WeaponSystem';
 import { EnemyAISystem } from '../systems/EnemyAISystem';
 import { HudOverlay } from '../ui/HudOverlay';
+import type { IncursionData } from '../types/strategy';
 
 const WORLD_WIDTH = 2400;
 const WORLD_HEIGHT = 2400;
@@ -240,9 +241,44 @@ export class StreetActionScene extends Phaser.Scene {
   private chipAura!: Phaser.GameObjects.Arc;
   private chipAuraUntil = 0;
   private chipHealAccumulator = 0;
+  private incursionData?: IncursionData;
+  private resolutionPending = false;
+  private resolutionNotice!: Phaser.GameObjects.Text;
+  private resolutionNoticeBack!: Phaser.GameObjects.Rectangle;
 
   constructor() {
     super({ key: 'StreetActionScene' });
+  }
+
+  /**
+   * Recibe los datos del distrito desde StrategyScene. Sin datos, la escena
+   * funciona como campo de pruebas libre.
+   */
+  init(data?: Partial<IncursionData>): void {
+    if (
+      data &&
+      typeof data.districtId === 'string' &&
+      typeof data.districtName === 'string'
+    ) {
+      this.incursionData = {
+        districtId: data.districtId,
+        districtName: data.districtName,
+        enemyTroops:
+          typeof data.enemyTroops === 'number' &&
+          Number.isFinite(data.enemyTroops)
+            ? Math.max(1, data.enemyTroops)
+            : 6,
+        faction: typeof data.faction === 'string' ? data.faction : '',
+        returnScene:
+          typeof data.returnScene === 'string' && data.returnScene.length > 0
+            ? data.returnScene
+            : 'StrategyScene',
+      };
+    } else {
+      this.incursionData = undefined;
+    }
+
+    this.resolutionPending = false;
   }
 
   create(): void {
@@ -292,11 +328,15 @@ export class StreetActionScene extends Phaser.Scene {
     this.connectDummyCollisions();
 
     // Enemigos con IA: también reciben las balas del jugador.
+    const enemyCount = this.incursionData
+      ? Phaser.Math.Clamp(Math.round(this.incursionData.enemyTroops), 4, 12)
+      : 6;
     this.enemyAiSystem = new EnemyAISystem(
       this,
       this.player,
       this.vehicleSystem,
       this.buildings,
+      enemyCount,
     );
     this.weaponSystem.registerTargetCollisions(
       this.enemyAiSystem.enemyGroup,
@@ -310,7 +350,11 @@ export class StreetActionScene extends Phaser.Scene {
 
     this.createAbilityVisuals();
     this.createSceneLabel();
+    this.createResolutionNotice();
     this.hud = new HudOverlay(this.game.canvas);
+
+    // El HUD es DOM: se elimina al salir de la escena para no acumularlo.
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.hud.destroy());
   }
 
   update(_time: number, delta: number): void {
@@ -323,6 +367,89 @@ export class StreetActionScene extends Phaser.Scene {
     this.weaponSystem.update(delta);
     this.enemyAiSystem.update();
     this.updateHud();
+    this.checkIncursionResolution();
+  }
+
+  /** Aviso central para el desenlace de la incursión. */
+  private createResolutionNotice(): void {
+    const { width, height } = this.scale;
+
+    this.resolutionNoticeBack = this.add
+      .rectangle(width / 2, height / 2, 560, 92, 0x020617, 0.92)
+      .setStrokeStyle(1, 0x22d3ee, 0.6)
+      .setScrollFactor(0)
+      .setDepth(198)
+      .setVisible(false);
+
+    this.resolutionNotice = this.add
+      .text(width / 2, height / 2, '', {
+        fontFamily: 'monospace',
+        fontSize: '26px',
+        color: '#34d399',
+        fontStyle: 'bold',
+        align: 'center',
+      })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(200)
+      .setVisible(false);
+  }
+
+  /**
+   * Resuelve la incursión: victoria al eliminar a todos los enemigos,
+   * derrota cuando los 4 runners han caído.
+   */
+  private checkIncursionResolution(): void {
+    if (!this.incursionData || this.resolutionPending) {
+      return;
+    }
+
+    const victory = this.enemyAiSystem.remaining === 0;
+    const defeat = this.player.allStates.every((state) => state.hp <= 0);
+
+    if (!victory && !defeat) {
+      return;
+    }
+
+    this.resolutionPending = true;
+    const incursion = this.incursionData;
+
+    if (victory) {
+      this.showResolutionNotice('DISTRITO CONQUISTADO', '#34d399');
+      this.time.delayedCall(1600, () => {
+        this.scene.start(incursion.returnScene, {
+          conquered: true,
+          districtId: incursion.districtId,
+        });
+      });
+    } else {
+      // Restaura al escuadrón para poder reintentar la incursión.
+      this.player.restoreSquadHealth();
+      this.showResolutionNotice('ESCUDRÓN CAÍDO', '#f87171');
+      this.time.delayedCall(1600, () => {
+        this.scene.start(incursion.returnScene, {
+          conquered: false,
+          districtId: incursion.districtId,
+        });
+      });
+    }
+  }
+
+  private showResolutionNotice(message: string, color: string): void {
+    this.resolutionNoticeBack.setVisible(true);
+    this.resolutionNotice
+      .setText(message)
+      .setColor(color)
+      .setVisible(true)
+      .setAlpha(1);
+
+    this.tweens.add({
+      targets: [this.resolutionNotice, this.resolutionNoticeBack],
+      alpha: 0.55,
+      duration: 500,
+      yoyo: true,
+      repeat: -1,
+    });
   }
 
   /** Teclas 1-4 para alternar el runner activo. */
@@ -869,6 +996,7 @@ export class StreetActionScene extends Phaser.Scene {
       vehicleMaxHp: this.vehicleSystem.maxIntegrity,
       enemiesRemaining: this.enemyAiSystem.remaining,
       weaponName: this.weaponSystem.config.name,
+      districtName: this.incursionData?.districtName ?? 'Sector 07 // Calle',
     });
   }
 
