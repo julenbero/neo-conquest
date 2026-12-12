@@ -9,10 +9,12 @@ const VEHICLE_BODY_HEIGHT = 26;
 
 /** Velocidades y aceleraciones en píxeles por segundo (o por segundo al cuadrado). */
 const MAX_FORWARD_SPEED = 420;
-const MAX_REVERSE_SPEED = 170;
+/** La marcha atrás alcanza la misma velocidad punta que la marcha adelante. */
+const MAX_REVERSE_SPEED = MAX_FORWARD_SPEED;
 const ACCELERATION = 380;
 const BRAKE_ACCELERATION = 620;
-const REVERSE_ACCELERATION = 240;
+/** Aceleración en reversa ágil, cercana a la de avance. */
+const REVERSE_ACCELERATION = 360;
 
 /** Giro máximo en radianes por segundo a velocidad punta. */
 const MAX_TURN_RATE = Phaser.Math.DegToRad(170);

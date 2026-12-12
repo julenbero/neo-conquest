@@ -28,7 +28,7 @@ const DUMMY_BAR_WIDTH = 34;
 const DUMMY_BAR_HEIGHT = 5;
 
 /** Daño por atropello: requiere velocidad mínima y escala con la velocidad. */
-const VEHICLE_RAM_MIN_SPEED = 180;
+const VEHICLE_RAM_MIN_SPEED = 150;
 const VEHICLE_RAM_INSTANT_SPEED = 320;
 const VEHICLE_RAM_DAMAGE_PER_SPEED = 0.5;
 const VEHICLE_RAM_COOLDOWN_MS = 250;
