@@ -1,0 +1,21 @@
+{
+  "name": "neo-district-conquest-aws-backend",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Backend serverless (Lambda + DynamoDB + Bedrock) para Neo-District Conquest",
+  "main": "turnHandler.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit turnHandler.ts",
+    "build": "esbuild turnHandler.ts --bundle --platform=node --target=node20 --outfile=dist/turnHandler.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.700.0",
+    "@aws-sdk/client-dynamodb": "^3.700.0",
+    "@aws-sdk/lib-dynamodb": "^3.700.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.7.0"
+  }
+}

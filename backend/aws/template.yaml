@@ -1,0 +1,76 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Backend serverless de Neo-District Conquest (Lambda + DynamoDB + Amazon Bedrock).
+
+Parameters:
+  BedrockModelId:
+    Type: String
+    Default: amazon.nova-lite-v1:0
+    Description: Modelo de Bedrock para el turno táctico.
+
+  TableName:
+    Type: String
+    Default: neo-district-world
+    Description: Nombre de la tabla DynamoDB con el estado de la partida.
+
+Resources:
+  GameStateTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Ref TableName
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: sessionId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: sessionId
+          KeyType: HASH
+
+  TurnFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: false
+        Target: es2022
+        Sourcemap: true
+        EntryPoints:
+          - turnHandler.ts
+    Properties:
+      FunctionName: neo-district-turn
+      CodeUri: .
+      Handler: turnHandler.handler
+      Runtime: nodejs20.x
+      Architectures:
+        - arm64
+      Timeout: 20
+      MemorySize: 256
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref GameStateTable
+          BEDROCK_MODEL_ID: !Ref BedrockModelId
+          BEDROCK_TIMEOUT_MS: '4000'
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref GameStateTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+              Resource:
+                - !Sub 'arn:aws:bedrock:${AWS::Region}::foundation-model/${BedrockModelId}'
+      Events:
+        TurnApi:
+          Type: Api
+          Properties:
+            Path: /turn
+            Method: post
+
+Outputs:
+  TurnApiUrl:
+    Description: Endpoint POST /turn
+    Value: !Sub 'https://${ServerlessRestApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/Prod/turn'
+
+  TurnFunctionArn:
+    Description: ARN de la función Lambda del turno.
+    Value: !GetAtt TurnFunction.Arn

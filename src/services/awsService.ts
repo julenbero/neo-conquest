@@ -5,8 +5,8 @@ import type { District, StrategyMapData } from '../types/strategy';
  * Cliente de la API estratégica en AWS con respaldo local.
  *
  * Contrato esperado del backend (si existe):
- *   GET  {VITE_AWS_API_URL}/world-state  -> { districts: District[], intelMessage?: string }
- *   POST {VITE_AWS_API_URL}/faction-turn -> { districts: District[], intelMessage?: string }
+ *   GET  {VITE_AWS_API_URL}/world-state -> { districts: District[], intelMessage?: string }
+ *   POST {VITE_AWS_API_URL}/turn        -> { districts: District[], intelMessage?: string }
  *
  * Cualquier fallo (URL sin configurar, error de red, timeout de 2.5s o
  * respuesta no `ok`) cae en el modo LOCAL FALLBACK sin lanzar excepciones.
@@ -173,7 +173,7 @@ export async function processFactionTurn(
   districts: District[],
   lastAction: string,
 ): Promise<FactionTurnResult> {
-  const payload = await requestJson('/faction-turn', {
+  const payload = await requestJson('/turn', {
     method: 'POST',
     body: JSON.stringify({ districts, lastAction }),
   });

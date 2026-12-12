@@ -1,0 +1,67 @@
+# Backend AWS · Neo-District Conquest
+
+Backend serverless mínimo para resolver el turno táctico de las facciones rivales.
+
+## Estructura
+
+- `turnHandler.ts`: Lambda `POST /turn` (Node.js 20+).
+- `template.yaml`: SAM con `AWS::Serverless::Function`, tabla DynamoDB e IAM.
+- `package.json`: dependencias del handler.
+
+## Variables de entorno
+
+| Variable | Obligatoria | Descripción |
+| --- | --- | --- |
+| `TABLE_NAME` | No | Tabla DynamoDB de estado. Sin ella no se persiste nada y el turno sigue funcionando. |
+| `BEDROCK_MODEL_ID` | No | Modelo de Bedrock. Por defecto `amazon.nova-lite-v1:0`. También se admite un id de Claude. |
+| `BEDROCK_TIMEOUT_MS` | No | Timeout de la llamada a Bedrock en ms (por defecto `4000`). |
+| `AWS_REGION` | Sí | Región de DynamoDB y Bedrock (la inyecta Lambda). |
+
+## Despliegue
+
+Requisitos: AWS CLI configurado, SAM CLI y Node.js 20+.
+
+```bash
+cd backend/aws
+npm install
+sam build
+sam deploy --guided   # stack neo-district-backend, permite /turn, tabla y modelo
+```
+
+Al terminar, `TurnApiUrl` del stack es el endpoint para `VITE_AWS_API_URL` en el frontend.
+
+> Bedrock requiere que el modelo esté habilitado en la cuenta/región. Si usas un
+> *inference profile* (`us.amazon.nova-lite-v1:0`), ajusta `BedrockModelId` y el
+> recurso IAM del `template.yaml`.
+
+## Contrato
+
+```bash
+curl -X POST "$TURN_API_URL" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "sessionId": "demo-01",
+    "districts": [
+      { "id": "d01_slums", "name": "Sector 01: Bajos de Neón", "owner": "player_runners", "garrison": 6, "neighbors": ["d02_industrial"] },
+      { "id": "d02_industrial", "name": "Sector 02: Fundición Pesada", "owner": "iron_drifters", "garrison": 8, "neighbors": ["d01_slums"] }
+    ],
+    "lastAction": "incursión D05"
+  }'
+```
+
+Respuesta:
+
+```json
+{
+  "districts": [
+    { "id": "d01_slums", "owner": "player_runners", "garrison": 5 },
+    { "id": "d02_industrial", "owner": "iron_drifters", "garrison": 9 }
+  ],
+  "intelMessage": "Iron Drifters refuerza Fundición Pesada (+1) · Presión sobre Bajos de Neón (-1)",
+  "source": "bedrock"
+}
+```
+
+`source` vale `bedrock` si el modelo respondió con movimientos válidos o `fallback`
+si no hay acceso al modelo, falló o superó el timeout. En ambos casos la respuesta
+mantiene la misma forma y nunca rompe el turno del juego.
