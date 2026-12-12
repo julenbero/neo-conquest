@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { PlayerController } from '../systems/PlayerController';
 
 const WORLD_WIDTH = 2400;
 const WORLD_HEIGHT = 2400;
@@ -26,6 +27,7 @@ const NEON_COLORS = [0x22d3ee, 0xff2bd6, 0xa855f7];
  */
 export class StreetActionScene extends Phaser.Scene {
   private buildings!: Phaser.Physics.Arcade.StaticGroup;
+  private player!: PlayerController;
 
   constructor() {
     super({ key: 'StreetActionScene' });
@@ -38,7 +40,18 @@ export class StreetActionScene extends Phaser.Scene {
     this.drawGround();
     this.buildings = this.physics.add.staticGroup();
     this.createCityBlocks();
+
+    // Jugador en una intersección despejada de la ciudad.
+    PlayerController.ensureTexture(this);
+    this.player = new PlayerController(this, 450, 450);
+    this.physics.add.collider(this.player, this.buildings);
+    this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
+
     this.createSceneLabel();
+  }
+
+  update(_time: number, delta: number): void {
+    this.player.update(delta);
   }
 
   /** Pinta el asfalto, la cuadrícula sutil y las líneas de las calles. */
