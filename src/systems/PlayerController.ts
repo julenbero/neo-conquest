@@ -329,14 +329,28 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
     cooldownRemaining: number;
     ready: boolean;
   } {
-    const readyAt = this.abilityReadyAt[this.activeRunnerIndex] ?? 0;
-    const cooldownRemaining = Math.max(0, (readyAt - now) / 1000);
+    return this.getAbilityStatusFor(this.activeRunnerIndex, now);
+  }
+
+  /** Estado de la habilidad de un runner concreto (tarjetas del HUD). */
+  getAbilityStatusFor(
+    index: number,
+    now: number,
+  ): { name: string; cooldownRemaining: number; ready: boolean } {
+    const profile = this.profiles[index];
+    const readyAt = this.abilityReadyAt[index] ?? 0;
+    const cooldownRemaining = profile ? Math.max(0, (readyAt - now) / 1000) : 0;
 
     return {
-      name: this.activeProfile.ability.name,
+      name: profile?.ability.name ?? DEFAULT_ABILITY.name,
       cooldownRemaining,
-      ready: cooldownRemaining <= 0,
+      ready: profile !== undefined && cooldownRemaining <= 0,
     };
+  }
+
+  /** Estado (HP/escudo) de todos los runners, en el orden de squad.json. */
+  get allStates(): readonly RunnerState[] {
+    return this.runnerStates;
   }
 
   /**

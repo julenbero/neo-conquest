@@ -35,6 +35,10 @@ const NITRO_MULTIPLIER = 2;
 const NITRO_TRAIL_INTERVAL_MS = 45;
 const NITRO_TRAIL_FADE_MS = 320;
 
+/** Integridad del vehículo frente a los proyectiles enemigos. */
+const VEHICLE_MAX_HP = 300;
+const VEHICLE_HIT_FLASH_MS = 70;
+
 interface VehicleKeys {
   up: Phaser.Input.Keyboard.Key;
   down: Phaser.Input.Keyboard.Key;
@@ -58,6 +62,9 @@ export class VehicleSystem {
   private lastToggleAt = -Infinity;
   private nitroUntil = 0;
   private nitroTrailAccumulator = 0;
+  private hp = VEHICLE_MAX_HP;
+  private wrecked = false;
+  private hitFlashTimer?: Phaser.Time.TimerEvent;
 
   /** Genera una sola vez la textura procedural del vehículo. */
   static ensureTexture(scene: Phaser.Scene): void {
@@ -167,6 +174,21 @@ export class VehicleSystem {
     return this.scene.time.now < this.nitroUntil;
   }
 
+  /** Integridad actual del vehículo. */
+  get integrity(): number {
+    return this.hp;
+  }
+
+  /** Integridad máxima del vehículo. */
+  get maxIntegrity(): number {
+    return VEHICLE_MAX_HP;
+  }
+
+  /** Indica si el vehículo quedó destruido. */
+  get isWrecked(): boolean {
+    return this.wrecked;
+  }
+
   /** Activa el nitro: duplica la velocidad máxima y la aceleración. */
   activateNitro(durationMs: number): void {
     if (!Number.isFinite(durationMs) || durationMs <= 0) {
@@ -174,6 +196,23 @@ export class VehicleSystem {
     }
 
     this.nitroUntil = Math.max(this.nitroUntil, this.scene.time.now + durationMs);
+  }
+
+  /**
+   * Daña el vehículo. Al llegar a 0 queda destruido, expulsa al conductor y
+   * deja de poder conducirse.
+   */
+  takeDamage(amount: number): void {
+    if (this.wrecked || !Number.isFinite(amount) || amount <= 0) {
+      return;
+    }
+
+    this.hp = Math.max(0, this.hp - amount);
+    this.flashHit();
+
+    if (this.hp <= 0) {
+      this.wreck();
+    }
   }
 
   update(delta: number): void {
@@ -237,7 +276,60 @@ export class VehicleSystem {
     });
   }
 
+  /** Destello rojo breve al recibir un impacto. */
+  private flashHit(): void {
+    this.vehicle.setTintFill(0xff6b6b);
+    this.hitFlashTimer?.remove(false);
+    this.hitFlashTimer = this.scene.time.delayedCall(
+      VEHICLE_HIT_FLASH_MS,
+      () => {
+        if (this.vehicle.active && !this.wrecked) {
+          this.vehicle.clearTint();
+        }
+      },
+    );
+  }
+
+  /** Convierte el vehículo en un amasijo inutilizable con explosión. */
+  private wreck(): void {
+    if (this.wrecked) {
+      return;
+    }
+
+    this.wrecked = true;
+    this.hitFlashTimer?.remove(false);
+
+    if (this.driving) {
+      this.exitVehicle(this.scene.time.now);
+    }
+
+    const body = this.vehicle.body as Phaser.Physics.Arcade.Body | null;
+    if (body) {
+      body.stop();
+      body.enable = false;
+    }
+
+    this.vehicle.setTint(0x475569).setAlpha(0.55);
+
+    const blast = this.scene.add
+      .circle(this.vehicle.x, this.vehicle.y, 12, 0xff8a3d, 0.85)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(15);
+    this.scene.tweens.add({
+      targets: blast,
+      scale: 5,
+      alpha: 0,
+      duration: 520,
+      ease: 'Cubic.easeOut',
+      onComplete: () => blast.destroy(),
+    });
+  }
+
   private tryEnterVehicle(now: number): void {
+    if (this.wrecked) {
+      return;
+    }
+
     const playerBody = this.player.body as Phaser.Physics.Arcade.Body | null;
     if (!playerBody || !playerBody.enable || !this.player.visible) {
       return;

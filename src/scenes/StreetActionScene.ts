@@ -5,6 +5,8 @@ import {
 } from '../systems/PlayerController';
 import { VehicleSystem } from '../systems/VehicleSystem';
 import { WeaponSystem } from '../systems/WeaponSystem';
+import { EnemyAISystem } from '../systems/EnemyAISystem';
+import { HudOverlay } from '../ui/HudOverlay';
 
 const WORLD_WIDTH = 2400;
 const WORLD_HEIGHT = 2400;
@@ -228,7 +230,8 @@ export class StreetActionScene extends Phaser.Scene {
   private vehicleSystem!: VehicleSystem;
   private weaponSystem!: WeaponSystem;
   private dummies!: Phaser.Physics.Arcade.StaticGroup;
-  private hudText!: Phaser.GameObjects.Text;
+  private enemyAiSystem!: EnemyAISystem;
+  private hud!: HudOverlay;
   private runnerKeys!: Phaser.Input.Keyboard.Key[];
   private abilitySpaceKey!: Phaser.Input.Keyboard.Key;
   private abilityQKey!: Phaser.Input.Keyboard.Key;
@@ -287,9 +290,27 @@ export class StreetActionScene extends Phaser.Scene {
 
     this.createDummyTargets();
     this.connectDummyCollisions();
+
+    // Enemigos con IA: también reciben las balas del jugador.
+    this.enemyAiSystem = new EnemyAISystem(
+      this,
+      this.player,
+      this.vehicleSystem,
+      this.buildings,
+    );
+    this.weaponSystem.registerTargetCollisions(
+      this.enemyAiSystem.enemyGroup,
+      (target) => {
+        this.enemyAiSystem.applyBulletDamage(
+          target,
+          this.weaponSystem.config.damage,
+        );
+      },
+    );
+
     this.createAbilityVisuals();
     this.createSceneLabel();
-    this.createDebugHud();
+    this.hud = new HudOverlay(this.game.canvas);
   }
 
   update(_time: number, delta: number): void {
@@ -300,7 +321,8 @@ export class StreetActionScene extends Phaser.Scene {
     this.player.update(delta);
     this.vehicleSystem.update(delta);
     this.weaponSystem.update(delta);
-    this.updateDebugHud();
+    this.enemyAiSystem.update();
+    this.updateHud();
   }
 
   /** Teclas 1-4 para alternar el runner activo. */
@@ -440,6 +462,14 @@ export class StreetActionScene extends Phaser.Scene {
       dummy.applyDamage(VAL_EMP_DAMAGE);
       dummy.applyStun(400);
     }
+
+    // El EMP también aturde y daña a los enemigos cercanos.
+    this.enemyAiSystem.applyEmpPulse(
+      origin.x,
+      origin.y,
+      VAL_EMP_RADIUS,
+      VAL_EMP_DAMAGE,
+    );
   }
 
   /** Anillo expansivo del EMP; `delay` permite encadenar dos colores. */
@@ -809,41 +839,37 @@ export class StreetActionScene extends Phaser.Scene {
     dummy.applyDamage(damage);
   }
 
-  /** HUD fijo de depuración en la esquina superior izquierda. */
-  private createDebugHud(): void {
-    this.hudText = this.add
-      .text(16, 16, '', {
-        fontFamily: 'monospace',
-        fontSize: '15px',
-        color: '#e2e8f0',
-        lineSpacing: 4,
-        backgroundColor: 'rgba(2, 6, 23, 0.72)',
-        padding: { x: 10, y: 8 },
-      })
-      .setScrollFactor(0)
-      .setDepth(120);
-  }
+  /** Vuelca el estado del juego en el HUD táctico. */
+  private updateHud(): void {
+    const now = this.time.now;
 
-  private updateDebugHud(): void {
-    const weaponState = this.weaponSystem.state;
-    const profile = this.player.activeProfile;
-    const ability = this.player.getAbilityStatus(this.time.now);
-    const ammo = weaponState.isReloading
-      ? 'RECARGANDO...'
-      : `${weaponState.ammo}/${this.weaponSystem.config.magazineSize}`;
-    const abilityStatus = ability.ready
-      ? 'LISTA [SPACE/Q]'
-      : `${ability.cooldownRemaining.toFixed(1)}s`;
+    this.hud.update({
+      runners: this.player.allProfiles.map((profile, index) => {
+        const state = this.player.allStates[index]!;
+        const ability = this.player.getAbilityStatusFor(index, now);
 
-    this.hudText.setText([
-      `FPS: ${Math.round(this.game.loop.actualFps)}`,
-      `[${this.player.activeRunnerNumber}] ${profile.name.toUpperCase()} - ${profile.roleLabel}`,
-      `HP: ${this.player.hp}/${this.player.maxHp}  SHIELD: ${this.player.shield}/${this.player.maxShield}`,
-      `MUNICIÓN: ${ammo}`,
-      `HABILIDAD: ${ability.name} - ${abilityStatus}`,
-      `ESTADO: ${this.vehicleSystem.isDriving ? 'EN VEHÍCULO' : 'A PIE'}`,
-      `DUMMIES RESTANTES: ${this.dummies.countActive(true)}`,
-    ]);
+        return {
+          index,
+          name: profile.name.toUpperCase(),
+          color: `#${profile.color.toString(16).padStart(6, '0')}`,
+          active: index === this.player.activeRunnerNumber - 1,
+          hp: state.hp,
+          maxHp: profile.maxHp,
+          shield: state.shield,
+          maxShield: profile.maxShield,
+          abilityReady: ability.ready,
+          abilityCooldown: ability.cooldownRemaining,
+        };
+      }),
+      ammo: this.weaponSystem.state.ammo,
+      magazineSize: this.weaponSystem.config.magazineSize,
+      reloading: this.weaponSystem.state.isReloading,
+      driving: this.vehicleSystem.isDriving,
+      vehicleHp: this.vehicleSystem.integrity,
+      vehicleMaxHp: this.vehicleSystem.maxIntegrity,
+      enemiesRemaining: this.enemyAiSystem.remaining,
+      weaponName: this.weaponSystem.config.name,
+    });
   }
 
   /** Etiqueta fija sobre la cámara para identificar la escena. */

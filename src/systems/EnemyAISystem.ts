@@ -1,0 +1,706 @@
+import Phaser from 'phaser';
+import { PlayerController } from './PlayerController';
+import { VehicleSystem } from './VehicleSystem';
+
+/** Texturas y medidas de los enemigos. */
+const ENEMY_TEXTURE_KEY = 'enemy-runner';
+const ENEMY_BULLET_TEXTURE_KEY = 'enemy-bullet';
+const ENEMY_SIZE = 28;
+const ENEMY_BODY_RADIUS = 11;
+const ENEMY_MAX_HP = 100;
+const ENEMY_BAR_WIDTH = 32;
+const ENEMY_BAR_HEIGHT = 4;
+const ENEMY_BAR_OFFSET = 22;
+const ENEMY_HIT_FLASH_MS = 80;
+const ENEMY_NEON_COLOR = 0xff5a3c;
+
+/** IA: detección, patrulla y combate. */
+const ENEMY_DETECTION_RADIUS = 420;
+const ENEMY_PATROL_SPEED = 62;
+const ENEMY_CHASE_SPEED = 105;
+const ENEMY_MIN_DISTANCE = 170;
+const ENEMY_MAX_ENGAGE_DISTANCE = 310;
+const ENEMY_PATROL_RANGE = 90;
+const ENEMY_FIRE_INTERVAL_MS = 1000;
+const ENEMY_STUN_MS = 700;
+
+/** Proyectiles enemigos. */
+const ENEMY_BULLET_SPEED = 340;
+const ENEMY_BULLET_DAMAGE = 8;
+const ENEMY_BULLET_LIFETIME_MS = 2600;
+const ENEMY_BULLET_POOL_SIZE = 60;
+const ENEMY_BULLET_SIZE = 8;
+
+/** Atropello: mismos umbrales que contra los dummies. */
+const RAM_MIN_SPEED = 150;
+const RAM_INSTANT_SPEED = 320;
+const RAM_DAMAGE_PER_SPEED = 0.5;
+const RAM_COOLDOWN_MS = 250;
+
+/** Seis enemigos repartidos por intersecciones de la ciudad. */
+const SPAWN_POINTS: ReadonlyArray<{ x: number; y: number }> = [
+  { x: 800, y: 400 },
+  { x: 400, y: 1200 },
+  { x: 1200, y: 800 },
+  { x: 1200, y: 1600 },
+  { x: 1600, y: 400 },
+  { x: 2000, y: 1200 },
+];
+
+type EnemyState = 'PATROL' | 'CHASE';
+
+type ArcadeCollisionTarget =
+  | Phaser.Types.Physics.Arcade.GameObjectWithBody
+  | Phaser.Physics.Arcade.Body
+  | Phaser.Physics.Arcade.StaticBody
+  | Phaser.Tilemaps.Tile;
+
+/**
+ * Enemigo de calle: patrulla su intersección y persigue al jugador cuando lo
+ * detecta. Lleva su propia barra de vida y muere al quedarse sin HP.
+ */
+class Enemy extends Phaser.Physics.Arcade.Sprite {
+  readonly maxHp = ENEMY_MAX_HP;
+  hp = ENEMY_MAX_HP;
+  state: EnemyState = 'PATROL';
+  readonly patrolA: Phaser.Math.Vector2;
+  readonly patrolB: Phaser.Math.Vector2;
+  patrolTarget: Phaser.Math.Vector2;
+  lastShotAt = -Infinity;
+  lastRamAt = -Infinity;
+  stunUntil = 0;
+
+  private readonly barBack: Phaser.GameObjects.Rectangle;
+  private readonly barFill: Phaser.GameObjects.Rectangle;
+  private flashTimer?: Phaser.Time.TimerEvent;
+
+  /** Genera la textura circular roja/naranja neón del enemigo. */
+  static ensureTexture(scene: Phaser.Scene): void {
+    if (scene.textures.exists(ENEMY_TEXTURE_KEY)) {
+      return;
+    }
+
+    const graphics = scene.make.graphics({ x: 0, y: 0 }, false);
+
+    // Sombra.
+    graphics.fillStyle(0x000000, 0.35);
+    graphics.fillCircle(14, 15, 12);
+
+    // Cuerpo y borde neón.
+    graphics.fillStyle(0x2a0d0a, 1);
+    graphics.fillCircle(14, 14, 12);
+    graphics.lineStyle(2, ENEMY_NEON_COLOR, 1);
+    graphics.strokeCircle(14, 14, 11);
+
+    // Anillo interior ámbar.
+    graphics.lineStyle(1, 0xffb703, 0.7);
+    graphics.strokeCircle(14, 14, 6);
+
+    // Núcleo luminoso.
+    graphics.fillStyle(0xffd166, 1);
+    graphics.fillCircle(14, 14, 3);
+
+    graphics.generateTexture(ENEMY_TEXTURE_KEY, ENEMY_SIZE, ENEMY_SIZE);
+    graphics.destroy();
+  }
+
+  constructor(scene: Phaser.Scene, x: number, y: number) {
+    super(scene, x, y, ENEMY_TEXTURE_KEY);
+    scene.add.existing(this);
+    scene.physics.add.existing(this);
+
+    this.setDepth(9);
+    this.setCollideWorldBounds(true);
+    this.setCircle(ENEMY_BODY_RADIUS, 3, 3);
+
+    this.patrolA = new Phaser.Math.Vector2(x, y - ENEMY_PATROL_RANGE);
+    this.patrolB = new Phaser.Math.Vector2(x, y + ENEMY_PATROL_RANGE);
+    this.patrolTarget = this.patrolB;
+
+    this.barBack = scene.add
+      .rectangle(
+        x,
+        y - ENEMY_BAR_OFFSET,
+        ENEMY_BAR_WIDTH,
+        ENEMY_BAR_HEIGHT,
+        0x0b0f19,
+        0.92,
+      )
+      .setStrokeStyle(1, 0x64748b, 0.9)
+      .setDepth(11);
+
+    this.barFill = scene.add
+      .rectangle(
+        x - ENEMY_BAR_WIDTH / 2 + 1,
+        y - ENEMY_BAR_OFFSET,
+        ENEMY_BAR_WIDTH - 2,
+        ENEMY_BAR_HEIGHT - 2,
+        0x22c55e,
+        1,
+      )
+      .setOrigin(0, 0.5)
+      .setDepth(12);
+  }
+
+  get isAlive(): boolean {
+    return this.active && this.hp > 0;
+  }
+
+  /** Mantiene la barra de vida pegada al enemigo. */
+  updateBars(): void {
+    this.barBack.setPosition(this.x, this.y - ENEMY_BAR_OFFSET);
+    this.barFill.setPosition(
+      this.x - ENEMY_BAR_WIDTH / 2 + 1,
+      this.y - ENEMY_BAR_OFFSET,
+    );
+  }
+
+  /** Aplica daño y devuelve true si el enemigo ha sido destruido. */
+  applyDamage(amount: number): boolean {
+    if (!this.isAlive || !Number.isFinite(amount) || amount <= 0) {
+      return false;
+    }
+
+    this.hp = Math.max(0, this.hp - amount);
+    const ratio = this.hp / this.maxHp;
+
+    this.barFill.setScale(ratio, 1);
+    this.barFill.setFillStyle(
+      ratio > 0.5 ? 0x22c55e : ratio > 0.25 ? 0xf59e0b : 0xef4444,
+    );
+    this.flash(0xffffff, ENEMY_HIT_FLASH_MS);
+
+    if (this.hp <= 0) {
+      this.destroyEnemy();
+      return true;
+    }
+
+    return false;
+  }
+
+  /** Aturde al enemigo con tinte púrpura durante `durationMs`. */
+  stun(durationMs: number): void {
+    if (!this.isAlive) {
+      return;
+    }
+
+    this.stunUntil = Math.max(this.stunUntil, this.scene.time.now + durationMs);
+    this.flash(0xa855f7, durationMs);
+  }
+
+  private flash(color: number, durationMs: number): void {
+    this.flashTimer?.remove(false);
+    this.setTintFill(color);
+
+    this.flashTimer = this.scene.time.delayedCall(durationMs, () => {
+      if (this.active) {
+        this.clearTint();
+      }
+    });
+  }
+
+  private destroyEnemy(): void {
+    if (!this.active) {
+      return;
+    }
+
+    this.setVelocity(0, 0);
+
+    const body = this.body as Phaser.Physics.Arcade.Body | null;
+    if (body) {
+      body.stop();
+      body.enable = false;
+    }
+
+    this.setActive(false);
+    this.setVisible(false);
+    this.barBack.destroy();
+    this.barFill.destroy();
+
+    // Se elimina al final del frame para no romper la iteración de colisiones.
+    this.scene.time.delayedCall(0, () => this.destroy());
+  }
+}
+
+/**
+ * EnemyAISystem
+ *
+ * Gestiona los enemigos de calle: máquina de estados PATROL/CHASE, pool de
+ * proyectiles rojos, daño al jugador o al vehículo y compatibilidad con el
+ * atropello y el EMP de Val.
+ */
+export class EnemyAISystem {
+  private readonly scene: Phaser.Scene;
+  private readonly player: PlayerController;
+  private readonly vehicleSystem: VehicleSystem;
+  private readonly enemies: Phaser.Physics.Arcade.Group;
+  private readonly bullets: Phaser.Physics.Arcade.Group;
+
+  constructor(
+    scene: Phaser.Scene,
+    player: PlayerController,
+    vehicleSystem: VehicleSystem,
+    buildings: Phaser.Physics.Arcade.StaticGroup,
+  ) {
+    this.scene = scene;
+    this.player = player;
+    this.vehicleSystem = vehicleSystem;
+
+    Enemy.ensureTexture(scene);
+    EnemyAISystem.ensureBulletTexture(scene);
+
+    this.enemies = scene.physics.add.group();
+    this.bullets = scene.physics.add.group({
+      classType: Phaser.Physics.Arcade.Image,
+      maxSize: ENEMY_BULLET_POOL_SIZE,
+      allowGravity: false,
+    });
+
+    for (const spawn of SPAWN_POINTS) {
+      const enemy = new Enemy(scene, spawn.x, spawn.y);
+      this.enemies.add(enemy);
+    }
+
+    scene.physics.add.collider(this.enemies, buildings);
+    scene.physics.add.collider(this.player, this.enemies);
+
+    // Atropello: overlap para no frenar el vehículo al impactar.
+    scene.physics.add.overlap(
+      this.vehicleSystem.sprite,
+      this.enemies,
+      (...targets) => {
+        const enemy = this.resolveEnemy(...targets);
+        if (enemy) {
+          this.handleVehicleRam(enemy);
+        }
+      },
+      () => !this.vehicleSystem.isWrecked,
+    );
+
+    // Balas enemigas: desaparecen contra edificios y dañan jugador o vehículo.
+    scene.physics.add.collider(
+      this.bullets,
+      buildings,
+      (...targets) => {
+        const bullet = this.resolveBullet(...targets);
+        if (bullet) {
+          this.despawnBullet(bullet);
+        }
+      },
+      (...targets) => this.canBulletCollide(...targets),
+    );
+
+    scene.physics.add.overlap(
+      this.bullets,
+      this.player,
+      (...targets) => {
+        const bullet = this.resolveBullet(...targets);
+        if (!bullet) {
+          return;
+        }
+
+        this.despawnBullet(bullet);
+
+        if (!this.vehicleSystem.isDriving) {
+          this.player.takeDamage(ENEMY_BULLET_DAMAGE);
+          scene.cameras.main.shake(60, 0.002);
+        }
+      },
+      (...targets) => this.canBulletCollide(...targets),
+    );
+
+    scene.physics.add.overlap(
+      this.bullets,
+      this.vehicleSystem.sprite,
+      (...targets) => {
+        const bullet = this.resolveBullet(...targets);
+        if (!bullet) {
+          return;
+        }
+
+        this.despawnBullet(bullet);
+
+        if (this.vehicleSystem.isDriving) {
+          this.vehicleSystem.takeDamage(ENEMY_BULLET_DAMAGE);
+        }
+      },
+      (...targets) => this.canBulletCollide(...targets),
+    );
+  }
+
+  /** Grupo de enemigos, para registrar las balas del jugador contra ellos. */
+  get enemyGroup(): Phaser.Physics.Arcade.Group {
+    return this.enemies;
+  }
+
+  /** Enemigos vivos que quedan en el sector. */
+  get remaining(): number {
+    return this.enemies.countActive(true);
+  }
+
+  /** Aplica daño de una bala del jugador a un enemigo del grupo. */
+  applyBulletDamage(
+    target: Phaser.GameObjects.GameObject,
+    amount: number,
+  ): void {
+    if (!(target instanceof Enemy)) {
+      return;
+    }
+
+    if (target.applyDamage(amount)) {
+      this.spawnDeathEffect(target.x, target.y);
+    }
+  }
+
+  /** Pulso EMP de Val: daña y aturde enemigos y borra sus balas cercanas. */
+  applyEmpPulse(
+    x: number,
+    y: number,
+    radius: number,
+    damage: number,
+  ): void {
+    for (const child of this.enemies.getChildren()) {
+      const enemy = child as Enemy;
+      if (
+        !enemy.isAlive ||
+        Phaser.Math.Distance.Between(x, y, enemy.x, enemy.y) > radius
+      ) {
+        continue;
+      }
+
+      enemy.stun(ENEMY_STUN_MS);
+
+      if (enemy.applyDamage(damage)) {
+        this.spawnDeathEffect(enemy.x, enemy.y);
+      }
+    }
+
+    for (const child of this.bullets.getChildren()) {
+      const bullet = child as Phaser.Physics.Arcade.Image;
+      if (
+        bullet.active &&
+        Phaser.Math.Distance.Between(x, y, bullet.x, bullet.y) <= radius
+      ) {
+        this.despawnBullet(bullet);
+      }
+    }
+  }
+
+  /** Actualiza la IA de cada enemigo y recicla proyectiles. */
+  update(): void {
+    const now = this.scene.time.now;
+    const target = this.vehicleSystem.isDriving
+      ? this.vehicleSystem.sprite
+      : this.player;
+
+    for (const child of this.enemies.getChildren()) {
+      const enemy = child as Enemy;
+      if (!enemy.isAlive) {
+        continue;
+      }
+
+      enemy.updateBars();
+
+      if (now < enemy.stunUntil) {
+        enemy.setVelocity(0, 0);
+        continue;
+      }
+
+      const distance = Phaser.Math.Distance.Between(
+        enemy.x,
+        enemy.y,
+        target.x,
+        target.y,
+      );
+      enemy.state = distance <= ENEMY_DETECTION_RADIUS ? 'CHASE' : 'PATROL';
+
+      if (enemy.state === 'CHASE') {
+        this.updateChase(enemy, target, distance, now);
+      } else {
+        this.updatePatrol(enemy);
+      }
+    }
+
+    this.recycleBullets();
+  }
+
+  private updateChase(
+    enemy: Enemy,
+    target: Phaser.Physics.Arcade.Sprite,
+    distance: number,
+    now: number,
+  ): void {
+    const angle = Phaser.Math.Angle.Between(
+      enemy.x,
+      enemy.y,
+      target.x,
+      target.y,
+    );
+    enemy.setRotation(angle);
+
+    if (distance > ENEMY_MAX_ENGAGE_DISTANCE) {
+      enemy.setVelocity(
+        Math.cos(angle) * ENEMY_CHASE_SPEED,
+        Math.sin(angle) * ENEMY_CHASE_SPEED,
+      );
+    } else if (distance < ENEMY_MIN_DISTANCE) {
+      enemy.setVelocity(
+        -Math.cos(angle) * ENEMY_CHASE_SPEED * 0.8,
+        -Math.sin(angle) * ENEMY_CHASE_SPEED * 0.8,
+      );
+    } else {
+      // Mantiene la distancia orbitando lateralmente.
+      const strafe = Math.sin(now / 600 + enemy.x + enemy.y) >= 0 ? 1 : -1;
+      enemy.setVelocity(
+        -Math.sin(angle) * ENEMY_CHASE_SPEED * 0.45 * strafe,
+        Math.cos(angle) * ENEMY_CHASE_SPEED * 0.45 * strafe,
+      );
+    }
+
+    if (distance <= ENEMY_DETECTION_RADIUS) {
+      this.tryFire(enemy, target, now);
+    }
+  }
+
+  private updatePatrol(enemy: Enemy): void {
+    const body = enemy.body as Phaser.Physics.Arcade.Body | null;
+    const blocked =
+      body !== null &&
+      (body.blocked.left ||
+        body.blocked.right ||
+        body.blocked.up ||
+        body.blocked.down);
+
+    if (
+      blocked ||
+      Phaser.Math.Distance.Between(
+        enemy.x,
+        enemy.y,
+        enemy.patrolTarget.x,
+        enemy.patrolTarget.y,
+      ) < 10
+    ) {
+      enemy.patrolTarget =
+        enemy.patrolTarget === enemy.patrolA ? enemy.patrolB : enemy.patrolA;
+    }
+
+    const angle = Phaser.Math.Angle.Between(
+      enemy.x,
+      enemy.y,
+      enemy.patrolTarget.x,
+      enemy.patrolTarget.y,
+    );
+
+    enemy.setRotation(angle);
+    enemy.setVelocity(
+      Math.cos(angle) * ENEMY_PATROL_SPEED,
+      Math.sin(angle) * ENEMY_PATROL_SPEED,
+    );
+  }
+
+  private tryFire(
+    enemy: Enemy,
+    target: Phaser.Physics.Arcade.Sprite,
+    now: number,
+  ): void {
+    if (now - enemy.lastShotAt < ENEMY_FIRE_INTERVAL_MS) {
+      return;
+    }
+
+    enemy.lastShotAt = now;
+
+    const angle =
+      Phaser.Math.Angle.Between(enemy.x, enemy.y, target.x, target.y) +
+      Phaser.Math.FloatBetween(-0.05, 0.05);
+    const muzzleX = enemy.x + Math.cos(angle) * 18;
+    const muzzleY = enemy.y + Math.sin(angle) * 18;
+
+    const bullet = this.bullets.get(
+      muzzleX,
+      muzzleY,
+      ENEMY_BULLET_TEXTURE_KEY,
+    ) as Phaser.Physics.Arcade.Image | null;
+
+    if (!bullet) {
+      return;
+    }
+
+    bullet.enableBody(true, muzzleX, muzzleY, true, true);
+    bullet.setActive(true).setVisible(true);
+
+    const body = bullet.body as Phaser.Physics.Arcade.Body | null;
+    if (!body) {
+      this.despawnBullet(bullet);
+      return;
+    }
+
+    body.enable = true;
+    body.reset(muzzleX, muzzleY);
+    body.setAllowGravity(false);
+    body.setSize(ENEMY_BULLET_SIZE, ENEMY_BULLET_SIZE, true);
+    body.setVelocity(
+      Math.cos(angle) * ENEMY_BULLET_SPEED,
+      Math.sin(angle) * ENEMY_BULLET_SPEED,
+    );
+
+    bullet
+      .setRotation(angle)
+      .setDepth(12)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    bullet.setData('expireAt', now + ENEMY_BULLET_LIFETIME_MS);
+  }
+
+  /** Atropello: daña según la velocidad, sin importar el lado del impacto. */
+  private handleVehicleRam(enemy: Enemy): void {
+    const speed = this.vehicleSystem.speed;
+    const now = this.scene.time.now;
+
+    if (
+      speed <= RAM_MIN_SPEED ||
+      !enemy.isAlive ||
+      now - enemy.lastRamAt < RAM_COOLDOWN_MS
+    ) {
+      return;
+    }
+
+    enemy.lastRamAt = now;
+
+    const damage =
+      speed >= RAM_INSTANT_SPEED
+        ? enemy.hp
+        : Math.max(1, Math.round(speed * RAM_DAMAGE_PER_SPEED));
+
+    if (enemy.applyDamage(damage)) {
+      this.spawnDeathEffect(enemy.x, enemy.y);
+    }
+  }
+
+  private recycleBullets(): void {
+    const now = this.scene.time.now;
+    const bounds = this.scene.physics.world.bounds;
+
+    for (const child of this.bullets.getChildren()) {
+      const bullet = child as Phaser.Physics.Arcade.Image;
+      if (!bullet.active) {
+        continue;
+      }
+
+      const expireAt = bullet.getData('expireAt') as number | undefined;
+      const outsideWorld =
+        bullet.x < bounds.left ||
+        bullet.x > bounds.right ||
+        bullet.y < bounds.top ||
+        bullet.y > bounds.bottom;
+
+      if (outsideWorld || (expireAt !== undefined && now >= expireAt)) {
+        this.despawnBullet(bullet);
+      }
+    }
+  }
+
+  private despawnBullet(bullet: Phaser.Physics.Arcade.Image): void {
+    const body = bullet.body as Phaser.Physics.Arcade.Body | null;
+
+    if (body) {
+      body.stop();
+      body.setVelocity(0, 0);
+    }
+
+    bullet.setPosition(-1000, -1000);
+    bullet.setActive(false);
+    bullet.setVisible(false);
+
+    if (body) {
+      body.enable = false;
+    }
+  }
+
+  private canBulletCollide(...targets: ArcadeCollisionTarget[]): boolean {
+    const bullet = this.resolveBullet(...targets);
+    if (!bullet) {
+      return false;
+    }
+
+    const body = bullet.body as Phaser.Physics.Arcade.Body | null;
+    return bullet.active && body !== null && body.enable;
+  }
+
+  private resolveBullet(
+    ...targets: ArcadeCollisionTarget[]
+  ): Phaser.Physics.Arcade.Image | null {
+    for (const target of targets) {
+      const gameObject = this.unwrapCollisionTarget(target);
+      if (gameObject && this.bullets.contains(gameObject)) {
+        return gameObject as Phaser.Physics.Arcade.Image;
+      }
+    }
+
+    return null;
+  }
+
+  private resolveEnemy(...targets: ArcadeCollisionTarget[]): Enemy | null {
+    for (const target of targets) {
+      const gameObject = this.unwrapCollisionTarget(target);
+      if (gameObject instanceof Enemy) {
+        return gameObject;
+      }
+    }
+
+    return null;
+  }
+
+  private unwrapCollisionTarget(
+    target: ArcadeCollisionTarget,
+  ): Phaser.GameObjects.GameObject | null {
+    const gameObject =
+      target instanceof Phaser.Physics.Arcade.Body ||
+      target instanceof Phaser.Physics.Arcade.StaticBody
+        ? target.gameObject
+        : target;
+
+    return gameObject instanceof Phaser.GameObjects.GameObject
+      ? gameObject
+      : null;
+  }
+
+  private spawnDeathEffect(x: number, y: number): void {
+    const ring = this.scene.add
+      .circle(x, y, 16, 0xff8a3d, 0)
+      .setStrokeStyle(3, 0xff8a3d, 0.9)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(15)
+      .setScale(0.4);
+
+    this.scene.tweens.add({
+      targets: ring,
+      scale: 2.2,
+      alpha: 0,
+      duration: 380,
+      ease: 'Cubic.easeOut',
+      onComplete: () => ring.destroy(),
+    });
+  }
+
+  /** Genera la textura circular del proyectil enemigo rojo. */
+  private static ensureBulletTexture(scene: Phaser.Scene): void {
+    if (scene.textures.exists(ENEMY_BULLET_TEXTURE_KEY)) {
+      return;
+    }
+
+    const graphics = scene.make.graphics({ x: 0, y: 0 }, false);
+
+    graphics.fillStyle(0xff3b30, 0.35);
+    graphics.fillCircle(4, 4, 4);
+    graphics.fillStyle(0xff8a3d, 1);
+    graphics.fillCircle(4, 4, 2.5);
+    graphics.fillStyle(0xffe4c4, 1);
+    graphics.fillCircle(4, 4, 1);
+
+    graphics.generateTexture(
+      ENEMY_BULLET_TEXTURE_KEY,
+      ENEMY_BULLET_SIZE,
+      ENEMY_BULLET_SIZE,
+    );
+    graphics.destroy();
+  }
+}
