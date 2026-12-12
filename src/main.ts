@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { StrategyScene } from './scenes/StrategyScene';
 import { StreetActionScene } from './scenes/StreetActionScene';
 
 const config: Phaser.Types.Core.GameConfig = {
@@ -18,7 +19,7 @@ const config: Phaser.Types.Core.GameConfig = {
       debug: false,
     },
   },
-  scene: [StreetActionScene],
+  scene: [StrategyScene, StreetActionScene],
 };
 
 new Phaser.Game(config);
