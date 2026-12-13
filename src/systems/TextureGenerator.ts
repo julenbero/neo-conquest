@@ -73,6 +73,9 @@ export const ENEMY_GRID_KEY = 'enemy_grid';
 /** Rejilla ilustrada con todos los edificios. */
 export const BUILDING_GRID_KEY = 'building_grid';
 
+/** Rejilla ilustrada con personajes secundarios y animales. */
+export const SECONDARY_GRID_KEY = 'secondary_grid';
+
 /** Rejilla ilustrada con todos los vehículos. */
 export const VEHICLE_GRID_KEY = 'vehicle_grid';
 
@@ -81,6 +84,7 @@ export const EXTERNAL_SPRITE_FILES: Readonly<Record<string, string>> = {
   [ENEMY_GRID_KEY]: 'enemy_grid.png',
   [VEHICLE_GRID_KEY]: 'vehicle_grid.png',
   [BUILDING_GRID_KEY]: 'building_grid.png',
+  [SECONDARY_GRID_KEY]: 'secondary_grid.png',
 };
 
 /** Región rectangular dentro de una textura, en píxeles de origen. */
@@ -335,6 +339,85 @@ export const BUILDING_GRID_REGIONS: Readonly<Record<string, SpriteRegion>> = {
   ['building_row4_col8']: { x: 2134, y: 1228, width: 232, height: 221 },
   ['building_row4_col9']: { x: 2396, y: 1249, width: 230, height: 195 },
 };
+
+/**
+ * Regiones de `secondary_grid.png` (5 filas × 10 columnas).
+ * Cada celda se registra como `secondary_row<row>_col<col>`:
+ * - fila 0: civiles hombres corriendo.
+ * - fila 1: civiles mujeres asustadas.
+ * - fila 2: residentes, vendedores, trabajadores y ancianos.
+ * - fila 3: perros y sabuesos cibernéticos.
+ * - fila 4: gatos, perros pequeños y aves callejeras.
+ */
+export const SECONDARY_GRID_REGIONS: Readonly<Record<string, SpriteRegion>> = {
+  ['secondary_row0_col0']: { x: 57, y: 36, width: 158, height: 245 },
+  ['secondary_row0_col1']: { x: 320, y: 38, width: 162, height: 242 },
+  ['secondary_row0_col2']: { x: 588, y: 39, width: 160, height: 236 },
+  ['secondary_row0_col3']: { x: 864, y: 42, width: 156, height: 236 },
+  ['secondary_row0_col4']: { x: 1127, y: 46, width: 169, height: 231 },
+  ['secondary_row0_col5']: { x: 1400, y: 37, width: 161, height: 243 },
+  ['secondary_row0_col6']: { x: 1673, y: 44, width: 135, height: 235 },
+  ['secondary_row0_col7']: { x: 1941, y: 40, width: 158, height: 241 },
+  ['secondary_row0_col8']: { x: 2217, y: 38, width: 147, height: 243 },
+  ['secondary_row0_col9']: { x: 2468, y: 44, width: 162, height: 234 },
+  ['secondary_row1_col0']: { x: 64, y: 346, width: 144, height: 239 },
+  ['secondary_row1_col1']: { x: 308, y: 346, width: 176, height: 241 },
+  ['secondary_row1_col2']: { x: 589, y: 348, width: 163, height: 238 },
+  ['secondary_row1_col3']: { x: 872, y: 347, width: 133, height: 239 },
+  ['secondary_row1_col4']: { x: 1139, y: 352, width: 152, height: 235 },
+  ['secondary_row1_col5']: { x: 1408, y: 347, width: 148, height: 238 },
+  ['secondary_row1_col6']: { x: 1673, y: 353, width: 132, height: 232 },
+  ['secondary_row1_col7']: { x: 1932, y: 348, width: 161, height: 239 },
+  ['secondary_row1_col8']: { x: 2206, y: 347, width: 156, height: 230 },
+  ['secondary_row1_col9']: { x: 2468, y: 355, width: 163, height: 228 },
+  ['secondary_row2_col0']: { x: 57, y: 651, width: 157, height: 236 },
+  ['secondary_row2_col1']: { x: 315, y: 663, width: 176, height: 221 },
+  ['secondary_row2_col2']: { x: 586, y: 656, width: 168, height: 228 },
+  ['secondary_row2_col3']: { x: 865, y: 659, width: 152, height: 226 },
+  ['secondary_row2_col4']: { x: 1123, y: 673, width: 167, height: 213 },
+  ['secondary_row2_col5']: { x: 1400, y: 651, width: 158, height: 236 },
+  ['secondary_row2_col6']: { x: 1679, y: 658, width: 132, height: 226 },
+  ['secondary_row2_col7']: { x: 1939, y: 653, width: 155, height: 235 },
+  ['secondary_row2_col8']: { x: 2220, y: 659, width: 123, height: 226 },
+  ['secondary_row2_col9']: { x: 2471, y: 667, width: 152, height: 211 },
+  ['secondary_row3_col0']: { x: 39, y: 970, width: 198, height: 190 },
+  ['secondary_row3_col1']: { x: 298, y: 981, width: 216, height: 177 },
+  ['secondary_row3_col2']: { x: 566, y: 1002, width: 217, height: 144 },
+  ['secondary_row3_col3']: { x: 856, y: 965, width: 174, height: 196 },
+  ['secondary_row3_col4']: { x: 1108, y: 974, width: 199, height: 180 },
+  ['secondary_row3_col5']: { x: 1395, y: 968, width: 167, height: 190 },
+  ['secondary_row3_col6']: { x: 1636, y: 978, width: 220, height: 183 },
+  ['secondary_row3_col7']: { x: 1922, y: 980, width: 191, height: 183 },
+  ['secondary_row3_col8']: { x: 2176, y: 972, width: 216, height: 191 },
+  ['secondary_row3_col9']: { x: 2438, y: 995, width: 224, height: 158 },
+  ['secondary_row4_col0']: { x: 56, y: 1284, width: 152, height: 151 },
+  ['secondary_row4_col1']: { x: 317, y: 1298, width: 171, height: 136 },
+  ['secondary_row4_col2']: { x: 608, y: 1301, width: 136, height: 126 },
+  ['secondary_row4_col3']: { x: 882, y: 1302, width: 118, height: 126 },
+  ['secondary_row4_col4']: { x: 1152, y: 1312, width: 122, height: 117 },
+  ['secondary_row4_col5']: { x: 1410, y: 1303, width: 138, height: 111 },
+  ['secondary_row4_col6']: { x: 1657, y: 1293, width: 155, height: 126 },
+  ['secondary_row4_col7']: { x: 1949, y: 1298, width: 163, height: 127 },
+  ['secondary_row4_col8']: { x: 2197, y: 1302, width: 167, height: 133 },
+  ['secondary_row4_col9']: { x: 2473, y: 1301, width: 167, height: 131 },
+};
+
+/** Categoría de personaje secundario por fila de la rejilla. */
+export const SECONDARY_CATEGORY_BY_ROW = [
+  'civilian_men',
+  'civilian_women',
+  'residents',
+  'dogs',
+  'small_animals',
+] as const;
+
+export type SecondaryCategory =
+  (typeof SECONDARY_CATEGORY_BY_ROW)[number];
+
+/** Clave de textura de una celda de la rejilla de secundarios. */
+export function secondaryTextureKey(row: number, column: number): string {
+  return `secondary_row${row}_col${column}`;
+}
 
 /** Categoría de edificio correspondiente a cada fila de la rejilla. */
 export const BUILDING_CATEGORY_BY_ROW = [
@@ -729,6 +812,23 @@ export class TextureGenerator {
       BUILDING_GRID_KEY,
       BUILDING_GRID_REGIONS,
     );
+    TextureGenerator.extractSpriteGrid(
+      scene,
+      SECONDARY_GRID_KEY,
+      SECONDARY_GRID_REGIONS,
+    );
+
+    // Respaldo procedural por celda si falta la rejilla o un recorte.
+    for (let row = 0; row < SECONDARY_CATEGORY_BY_ROW.length; row += 1) {
+      for (let column = 0; column < 10; column += 1) {
+        TextureGenerator.generateSecondaryFallback(
+          scene,
+          secondaryTextureKey(row, column),
+          row,
+          column,
+        );
+      }
+    }
 
     for (const style of RUNNER_STYLES) {
       TextureGenerator.generateRunner(scene, style);
@@ -1556,6 +1656,61 @@ export class TextureGenerator {
     g.fillCircle(18, 11, 0.8);
 
     TextureGenerator.finish(g, key, 24, 32);
+  }
+
+  private static generateSecondaryFallback(
+    scene: Phaser.Scene,
+    key: string,
+    row: number,
+    column: number,
+  ): void {
+    if (scene.textures.exists(key)) {
+      return;
+    }
+
+    const g = TextureGenerator.begin(scene);
+    const palettes = [0x38bdf8, 0xf472b6, 0xfacc15, 0xa3a3a3, 0x86efac];
+    const accent = palettes[(row + column) % palettes.length]!;
+
+    if (row <= 2) {
+      // Persona simplificada corriendo.
+      g.fillStyle(0xe7c39a, 1);
+      g.fillCircle(34, 14, 6);
+      g.fillStyle(accent, 1);
+      g.fillRoundedRect(27, 20, 13, 20, 4);
+      g.fillStyle(0x1f2937, 1);
+      g.fillRoundedRect(27, 39, 5, 16, 2);
+      g.fillRoundedRect(36, 39, 5, 16, 2);
+      g.fillRoundedRect(19, 23, 7, 15, 3);
+      g.fillRoundedRect(41, 23, 7, 15, 3);
+    } else if (row === 3) {
+      // Perro simplificado.
+      g.fillStyle(accent, 1);
+      g.fillEllipse(30, 38, 34, 15);
+      g.fillCircle(47, 30, 8);
+      g.fillTriangle(42, 25, 46, 17, 49, 26);
+      g.fillTriangle(50, 25, 55, 18, 56, 27);
+      g.fillStyle(0x27272a, 1);
+      g.fillRoundedRect(18, 44, 5, 13, 2);
+      g.fillRoundedRect(27, 45, 5, 12, 2);
+      g.fillRoundedRect(38, 45, 5, 12, 2);
+      g.fillRoundedRect(45, 44, 5, 13, 2);
+      g.lineStyle(3, accent, 1);
+      g.lineBetween(14, 34, 5, 25);
+    } else {
+      // Animal pequeño / ave simplificada.
+      g.fillStyle(accent, 1);
+      g.fillEllipse(31, 40, 26, 13);
+      g.fillCircle(43, 32, 6);
+      g.fillTriangle(48, 32, 56, 34, 48, 36);
+      g.fillStyle(0xfacc15, 1);
+      g.fillTriangle(24, 38, 12, 44, 25, 45);
+      g.fillStyle(0x27272a, 1);
+      g.fillRoundedRect(25, 47, 3, 8, 1);
+      g.fillRoundedRect(37, 47, 3, 8, 1);
+    }
+
+    TextureGenerator.finish(g, key, 64, 64);
   }
 
   private static generateSmokeParticle(scene: Phaser.Scene): void {

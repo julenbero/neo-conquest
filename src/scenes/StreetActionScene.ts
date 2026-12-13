@@ -6,6 +6,7 @@ import {
 import { VehicleSystem } from '../systems/VehicleSystem';
 import { WeaponSystem } from '../systems/WeaponSystem';
 import { EnemyAISystem } from '../systems/EnemyAISystem';
+import { CrowdSystem } from '../systems/CrowdSystem';
 import {
   FLAME_PARTICLE_TEXTURE_KEY,
   PROP_TEXTURE_KEYS,
@@ -328,6 +329,7 @@ export class StreetActionScene extends Phaser.Scene {
   private weaponSystem!: WeaponSystem;
   private dummies!: Phaser.Physics.Arcade.StaticGroup;
   private enemyAiSystem!: EnemyAISystem;
+  private crowdSystem: CrowdSystem | null = null;
   private hud!: HudOverlay;
   private runnerKeys!: Phaser.Input.Keyboard.Key[];
   private abilitySpaceKey!: Phaser.Input.Keyboard.Key;
@@ -501,6 +503,16 @@ export class StreetActionScene extends Phaser.Scene {
 
     this.physics.add.collider(this.enemyAiSystem.enemyGroup, parkedPolice);
 
+    // Civiles y animales asustados que deambulan/huyen por el distrito.
+    this.crowdSystem = new CrowdSystem(this, {
+      player: this.player,
+      vehicleSystem: this.vehicleSystem,
+      buildings: this.buildings,
+      getFireEffects: () => this.buildingFireEffects,
+      findOpenPosition: (preferred, margin) =>
+        this.findOpenWorldPosition(preferred, margin),
+    });
+
     this.createAbilityVisuals();
     this.createSceneLabel();
     this.createResolutionNotice();
@@ -533,6 +545,7 @@ export class StreetActionScene extends Phaser.Scene {
       this.player.setDepth(this.player.y);
       this.vehicleSystem.sprite.setDepth(this.vehicleSystem.sprite.y);
       this.enemyAiSystem.syncDepths();
+      this.crowdSystem?.syncDepths();
     };
     this.events.on(Phaser.Scenes.Events.POST_UPDATE, syncDepths);
 
@@ -562,6 +575,7 @@ export class StreetActionScene extends Phaser.Scene {
     );
     this.weaponSystem.update(delta);
     this.enemyAiSystem.update();
+    this.crowdSystem?.update(_time, delta);
     this.updateBuildingFireEffects(_time);
     this.updateHud();
     this.checkIncursionResolution();
