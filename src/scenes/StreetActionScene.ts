@@ -611,8 +611,11 @@ export class StreetActionScene extends Phaser.Scene {
       ? this.vehicleSystem.getPressedMovementKeys().join(' ')
       : '-';
     const pickupCredits = this.pickupSystem?.creditsCollected ?? 0;
+    const vehicleTimer = this.vehicleSystem.isDriving
+      ? ` | Tiempo vehículo: ${this.vehicleSystem.useTimeRemainingSeconds}s`
+      : '';
     this.movementDebugText.setText(
-      `Runner: ${runnerKeys || '-'} | Vehicle: ${vehicleKeys} | Botín: ${pickupCredits}¢`,
+      `Runner: ${runnerKeys || '-'} | Vehicle: ${vehicleKeys} | Botín: ${pickupCredits}¢${vehicleTimer}`,
     );
   }
 

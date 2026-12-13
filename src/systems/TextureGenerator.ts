@@ -1978,18 +1978,32 @@ export class TextureGenerator {
       TextureGenerator.finish(weapon, PICKUP_TEXTURE_KEYS.weapon, 48, 36);
     }
 
-    // Vehículo: llave dorada del blindado.
+    // Vehículo: mando/llave de coche con carcasa, botones y anilla.
     if (!scene.textures.exists(PICKUP_TEXTURE_KEYS.vehicle)) {
       const vehicle = TextureGenerator.begin(scene);
-      vehicle.lineStyle(5, 0xfacc15, 1);
-      vehicle.strokeCircle(13, 16, 9);
-      vehicle.lineStyle(4, 0xfacc15, 1);
-      vehicle.lineBetween(20, 16, 42, 16);
-      vehicle.lineBetween(34, 16, 34, 25);
-      vehicle.lineBetween(41, 16, 41, 23);
-      vehicle.fillStyle(0xfde68a, 1);
-      vehicle.fillCircle(42, 16, 3);
-      TextureGenerator.finish(vehicle, PICKUP_TEXTURE_KEYS.vehicle, 48, 32);
+      vehicle.fillStyle(0xfacc15, 0.16);
+      vehicle.fillCircle(24, 20, 21);
+      // Anilla metálica.
+      vehicle.lineStyle(3, 0xd4d4d8, 1);
+      vehicle.strokeCircle(12, 12, 6);
+      // Hoja metálica superior.
+      vehicle.fillStyle(0xd4d4d8, 1);
+      vehicle.fillTriangle(24, 4, 31, 1, 33, 8);
+      // Carcasa del mando.
+      vehicle.fillStyle(0x1f2937, 1);
+      vehicle.fillRoundedRect(18, 8, 24, 32, 8);
+      vehicle.lineStyle(2, 0xfacc15, 1);
+      vehicle.strokeRoundedRect(18, 8, 24, 32, 8);
+      // Botones: candado (amarillo), desbloqueo (verde) y maletero (rojo).
+      vehicle.fillStyle(0xfacc15, 1);
+      vehicle.fillCircle(30, 17, 4);
+      vehicle.fillStyle(0x27272a, 1);
+      vehicle.fillRoundedRect(27, 14, 6, 5, 1);
+      vehicle.fillStyle(0x4ade80, 1);
+      vehicle.fillRoundedRect(24, 24, 12, 5, 2);
+      vehicle.fillStyle(0xef4444, 1);
+      vehicle.fillRoundedRect(24, 32, 12, 4, 2);
+      TextureGenerator.finish(vehicle, PICKUP_TEXTURE_KEYS.vehicle, 48, 40);
     }
 
     // Dinero: pila de créditos dorados con brillo verde.

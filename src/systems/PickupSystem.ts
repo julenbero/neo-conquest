@@ -38,13 +38,6 @@ const RESPAWN_MS = 35000;
 const SHIELD_REWARD = 50;
 const FALLBACK_HEAL = 12;
 
-const PICKUP_LABELS: Record<PickupType, string> = {
-  shield: '+ESCUDO',
-  weapon: 'ARMA',
-  vehicle: 'LLAVE',
-  money: 'DINERO',
-};
-
 const PICKUP_COLORS: Record<PickupType, string> = {
   shield: '#7dd3fc',
   weapon: '#fbbf24',
@@ -65,8 +58,8 @@ export interface PickupSystemOptions {
 interface PickupEntity {
   sprite: Phaser.Types.Physics.Arcade.ImageWithStaticBody;
   glow: Phaser.GameObjects.Ellipse;
-  label: Phaser.GameObjects.Text;
   type: PickupType;
+  awaitingVehicleExit: boolean;
   weaponId: string | null;
   moneyAmount: number;
   active: boolean;
@@ -175,7 +168,20 @@ export class PickupSystem {
     }
 
     for (const pickup of this.pickups) {
-      if (pickup.active || time < pickup.respawnAt) {
+      if (pickup.active) {
+        continue;
+      }
+      if (pickup.type === 'vehicle' && pickup.awaitingVehicleExit) {
+        // La llave reaparece en otro lugar cuando el jugador abandona el
+        // blindado (manualmente o al agotarse el tiempo de uso).
+        if (
+          this.vehicleSystem.isDriving ||
+          this.vehicleSystem.isWrecked ||
+          time < pickup.respawnAt
+        ) {
+          continue;
+        }
+      } else if (time < pickup.respawnAt) {
         continue;
       }
       this.respawnPickup(pickup);
@@ -191,7 +197,6 @@ export class PickupSystem {
 
     this.overlap.destroy();
     for (const pickup of this.pickups) {
-      pickup.label.destroy();
       pickup.glow.destroy();
       pickup.sprite.destroy();
     }
@@ -209,15 +214,15 @@ export class PickupSystem {
         textureKey,
       );
       sprite.setOrigin(0.5, 0.8);
-      sprite.setScale(type === 'shield' ? 0.78 : 0.85);
+      sprite.setScale(0.55);
       sprite.setDepth(position.y + 2);
 
       const glow = this.scene.add
         .ellipse(
           position.x,
           position.y + 3,
-          type === 'weapon' ? 52 : 42,
-          16,
+          30,
+          10,
           type === 'shield'
             ? 0x22d3ee
             : type === 'money'
@@ -235,21 +240,10 @@ export class PickupSystem {
         ease: 'Sine.easeInOut',
       });
 
-      const label = this.scene.add
-        .text(position.x, position.y + 10, PICKUP_LABELS[type], {
-          fontFamily: 'monospace',
-          fontSize: '10px',
-          color: PICKUP_COLORS[type],
-          fontStyle: 'bold',
-        })
-        .setOrigin(0.5, 0)
-        .setDepth(position.y + 4)
-        .setShadow(0, 1, '#000000', 2, true, true);
-
       const pickup: PickupEntity = {
         sprite,
         glow,
-        label,
+        awaitingVehicleExit: false,
         type,
         weaponId: type === 'weapon' ? this.nextWeaponPickupId() : null,
         moneyAmount:
@@ -325,7 +319,10 @@ export class PickupSystem {
     pickup.respawnAt = this.scene.time.now + RESPAWN_MS;
     pickup.sprite.setVisible(false);
     pickup.glow.setVisible(false);
-    pickup.label.setVisible(false);
+    if (pickup.type === 'vehicle') {
+      pickup.awaitingVehicleExit = true;
+      pickup.respawnAt = this.scene.time.now + 1200;
+    }
     const body = pickup.sprite.body as Phaser.Physics.Arcade.StaticBody | null;
     if (body) {
       body.enable = false;
@@ -351,9 +348,7 @@ export class PickupSystem {
     pickup.glow.setPosition(position.x, position.y + 3);
     pickup.glow.setVisible(true);
     pickup.glow.setDepth(position.y - 1);
-    pickup.label.setPosition(position.x, position.y + 10);
-    pickup.label.setVisible(true);
-    pickup.label.setDepth(position.y + 4);
+    pickup.awaitingVehicleExit = false;
     const body = pickup.sprite.body as Phaser.Physics.Arcade.StaticBody | null;
     if (body) {
       body.enable = true;

@@ -74,6 +74,8 @@ export class VehicleSystem {
   private readonly vehicle: Phaser.Physics.Arcade.Sprite;
   private readonly keys: VehicleKeys;
   private driving = false;
+  private entryUnlocked = false;
+  private useEndsAt = 0;
   private lastToggleAt = -Infinity;
   /** Rumbo real de conducción; la imagen 2.5D no lo rota, solo se voltea. */
   private heading = 0;
@@ -171,6 +173,31 @@ export class VehicleSystem {
     return this.driving;
   }
 
+  /** True si una llave de vehículo recogida permite subir al blindado. */
+  get isEntryUnlocked(): boolean {
+    return this.entryUnlocked;
+  }
+
+  /** Segundos restantes de uso del vehículo (0 si no se está conduciendo). */
+  get useTimeRemainingSeconds(): number {
+    if (!this.driving) {
+      return 0;
+    }
+    return Math.max(0, Math.ceil((this.useEndsAt - this.scene.time.now) / 1000));
+  }
+
+  /** Desbloquea la entrada al vehículo (llave recogida). */
+  unlockVehicle(): void {
+    if (!this.wrecked) {
+      this.entryUnlocked = true;
+    }
+  }
+
+  /** Bloquea la entrada al vehículo (llave consumida o tiempo agotado). */
+  lockVehicle(): void {
+    this.entryUnlocked = false;
+  }
+
   /** Sprite físico del vehículo, para colisiones externas. */
   get sprite(): Phaser.Physics.Arcade.Sprite {
     return this.vehicle;
@@ -254,7 +281,10 @@ export class VehicleSystem {
       }
     }
 
-    if (this.driving) {
+    if (this.driving && this.useEndsAt > 0 && now >= this.useEndsAt) {
+      this.spawnUseExpiredText();
+      this.exitVehicle(now);
+    } else if (this.driving) {
       this.updateDriving(delta);
       this.updateNitroTrail(delta);
     } else {
@@ -490,12 +520,22 @@ export class VehicleSystem {
     if (this.driving || this.wrecked) {
       return false;
     }
+    this.unlockVehicle();
     this.tryEnterVehicle(this.scene.time.now, true);
+    if (!this.driving) {
+      this.lockVehicle();
+    }
     return this.driving;
   }
 
   private tryEnterVehicle(now: number, ignoreDistance = false): void {
     if (this.wrecked) {
+      return;
+    }
+
+    // La entrada normal exige la llave recogida; la recompensa la concede
+    // y entra directamente con ignoreDistance.
+    if (!ignoreDistance && !this.entryUnlocked) {
       return;
     }
 
@@ -517,6 +557,7 @@ export class VehicleSystem {
 
     this.driving = true;
     this.lastToggleAt = now;
+    this.useEndsAt = now + Phaser.Math.Between(25000, 45000);
     this.vehicle.setImmovable(false);
 
     this.player.setControlsEnabled(false);
@@ -545,6 +586,8 @@ export class VehicleSystem {
     const vehicleBody = this.vehicle.body as Phaser.Physics.Arcade.Body;
 
     this.driving = false;
+    this.entryUnlocked = false;
+    this.useEndsAt = 0;
     this.lastToggleAt = now;
     this.vehicle.setImmovable(true);
 
@@ -562,6 +605,29 @@ export class VehicleSystem {
     this.player.setControlsEnabled(true);
 
     this.scene.cameras.main.startFollow(this.player, true, 0.1, 0.1);
+  }
+
+  /** Aviso flotante cuando se agota el tiempo de uso del blindado. */
+  private spawnUseExpiredText(): void {
+    const text = this.scene.add
+      .text(this.vehicle.x, this.vehicle.y - 42, 'TIEMPO AGOTADO', {
+        fontFamily: 'monospace',
+        fontSize: '13px',
+        color: '#ef4444',
+        fontStyle: 'bold',
+      })
+      .setOrigin(0.5)
+      .setDepth(this.vehicle.y + 30)
+      .setShadow(0, 1, '#000000', 3, true, true);
+
+    this.scene.tweens.add({
+      targets: text,
+      y: text.y - 24,
+      alpha: 0,
+      duration: 1100,
+      ease: 'Cubic.easeOut',
+      onComplete: () => text.destroy(),
+    });
   }
 
   private updateDriving(delta: number): void {
