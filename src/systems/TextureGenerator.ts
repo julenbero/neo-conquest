@@ -881,6 +881,7 @@ export const PICKUP_TEXTURE_KEYS = {
   shield: 'pickup-shield',
   weapon: 'pickup-weapon',
   vehicle: 'pickup-vehicle',
+  money: 'pickup-money',
 } as const;
 
 const CHARACTER_SIZE = 48;
@@ -1989,6 +1990,25 @@ export class TextureGenerator {
       vehicle.fillStyle(0xfde68a, 1);
       vehicle.fillCircle(42, 16, 3);
       TextureGenerator.finish(vehicle, PICKUP_TEXTURE_KEYS.vehicle, 48, 32);
+    }
+
+    // Dinero: pila de créditos dorados con brillo verde.
+    if (!scene.textures.exists(PICKUP_TEXTURE_KEYS.money)) {
+      const money = TextureGenerator.begin(scene);
+      money.fillStyle(0x4ade80, 0.16);
+      money.fillCircle(22, 18, 20);
+      money.fillStyle(0xf59e0b, 1);
+      money.fillEllipse(22, 27, 34, 13);
+      money.fillStyle(0xfbbf24, 1);
+      money.fillEllipse(22, 21, 34, 13);
+      money.fillStyle(0xfde68a, 1);
+      money.fillEllipse(22, 15, 34, 13);
+      money.lineStyle(2, 0x92400e, 1);
+      money.lineBetween(18, 10, 18, 20);
+      money.lineBetween(26, 10, 26, 20);
+      money.lineBetween(16, 13, 28, 13);
+      money.lineBetween(16, 17, 28, 17);
+      TextureGenerator.finish(money, PICKUP_TEXTURE_KEYS.money, 44, 36);
     }
   }
 

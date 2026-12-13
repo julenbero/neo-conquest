@@ -4,19 +4,26 @@ import type { WeaponSystem } from './WeaponSystem';
 import type { VehicleSystem } from './VehicleSystem';
 import { PICKUP_TEXTURE_KEYS } from './TextureGenerator';
 
-export type PickupType = 'shield' | 'weapon' | 'vehicle';
+export type PickupType = 'shield' | 'weapon' | 'vehicle' | 'money';
 
 const PICKUP_PLAN: readonly PickupType[] = [
   'shield',
+  'money',
   'weapon',
   'shield',
   'vehicle',
+  'money',
   'shield',
   'weapon',
-  'shield',
+  'money',
   'vehicle',
+  'shield',
+  'money',
   'weapon',
 ];
+
+const MONEY_AMOUNTS = [100, 150, 250] as const;
+const CREDITS_REGISTRY_KEY = 'ndc-pickup-credits';
 
 const WEAPON_PICKUP_IDS = [
   'wpn_rotary_cannon',
@@ -35,12 +42,14 @@ const PICKUP_LABELS: Record<PickupType, string> = {
   shield: '+ESCUDO',
   weapon: 'ARMA',
   vehicle: 'LLAVE',
+  money: 'DINERO',
 };
 
 const PICKUP_COLORS: Record<PickupType, string> = {
   shield: '#7dd3fc',
   weapon: '#fbbf24',
   vehicle: '#facc15',
+  money: '#4ade80',
 };
 
 export interface PickupSystemOptions {
@@ -59,6 +68,7 @@ interface PickupEntity {
   label: Phaser.GameObjects.Text;
   type: PickupType;
   weaponId: string | null;
+  moneyAmount: number;
   active: boolean;
   respawnAt: number;
 }
@@ -67,7 +77,7 @@ interface PickupEntity {
  * PickupSystem
  *
  * Recompensas recogibles repartidas por las calles del distrito: escudos,
- * cambios de arma y llaves que permiten subir directamente al blindado.
+ * cambios de arma, llaves del blindado y créditos en efectivo.
  * Cada recompensa reaparece en otro punto abierto tras un tiempo.
  */
 export class PickupSystem {
@@ -80,6 +90,7 @@ export class PickupSystem {
   private readonly overlap: Phaser.Physics.Arcade.Collider;
   private readonly pickups: PickupEntity[] = [];
   private lastWeaponPickupId: string | null = null;
+  private collectedCredits = 0;
   private destroyed = false;
 
   private readonly handleOverlap = (
@@ -113,6 +124,10 @@ export class PickupSystem {
     } else if (pickup.type === 'weapon' && pickup.weaponId) {
       this.weaponSystem.equipWeapon(pickup.weaponId);
       message = this.weaponSystem.config.name.toUpperCase();
+    } else if (pickup.type === 'money') {
+      this.collectedCredits += pickup.moneyAmount;
+      this.scene.registry.set(CREDITS_REGISTRY_KEY, this.collectedCredits);
+      message = `+${pickup.moneyAmount}¢`;
     } else if (pickup.type === 'vehicle') {
       if (!this.vehicleSystem.enterVehicleFromPickup()) {
         return;
@@ -129,6 +144,11 @@ export class PickupSystem {
     this.weaponSystem = options.weaponSystem;
     this.vehicleSystem = options.vehicleSystem;
     this.findOpenPosition = options.findOpenPosition;
+    const savedCredits = scene.registry.get(CREDITS_REGISTRY_KEY) as unknown;
+    this.collectedCredits =
+      typeof savedCredits === 'number' && Number.isFinite(savedCredits)
+        ? Math.max(0, Math.floor(savedCredits))
+        : 0;
 
     this.group = scene.physics.add.staticGroup();
     this.spawnPickups();
@@ -141,6 +161,11 @@ export class PickupSystem {
     );
 
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.destroy());
+  }
+
+  /** Créditos totales recogidos en esta sesión de juego. */
+  get creditsCollected(): number {
+    return this.collectedCredits;
   }
 
   /** Reactiva las recompensas cuya cuenta atrás de reaparición ha terminado. */
@@ -193,7 +218,11 @@ export class PickupSystem {
           position.y + 3,
           type === 'weapon' ? 52 : 42,
           16,
-          type === 'shield' ? 0x22d3ee : 0xf59e0b,
+          type === 'shield'
+            ? 0x22d3ee
+            : type === 'money'
+              ? 0x4ade80
+              : 0xf59e0b,
           0.22,
         )
         .setDepth(position.y - 1);
@@ -223,6 +252,10 @@ export class PickupSystem {
         label,
         type,
         weaponId: type === 'weapon' ? this.nextWeaponPickupId() : null,
+        moneyAmount:
+          type === 'money'
+            ? Phaser.Utils.Array.GetRandom([...MONEY_AMOUNTS])
+            : 0,
         active: true,
         respawnAt: 0,
       };
@@ -307,6 +340,9 @@ export class PickupSystem {
     const position = this.findPickupPosition();
     if (pickup.type === 'weapon') {
       pickup.weaponId = this.nextWeaponPickupId();
+    }
+    if (pickup.type === 'money') {
+      pickup.moneyAmount = Phaser.Utils.Array.GetRandom([...MONEY_AMOUNTS]);
     }
     pickup.sprite.setPosition(position.x, position.y);
     pickup.sprite.refreshBody();
