@@ -91,3 +91,14 @@ export interface IncursionResult {
   conquered: boolean;
   districtId: string;
 }
+
+/** Clave del registro de Phaser con la instantánea del escuadrón. */
+export const SQUAD_SNAPSHOT_KEY = 'ndc-squad-snapshot';
+
+/** Instantánea del escuadrón que sobrevive entre incursiones. */
+export interface SquadSnapshot {
+  runners: Array<{ hp: number; shield: number }>;
+  activeRunnerIndex: number;
+  /** Munición restante por id de arma. */
+  weaponAmmo: Record<string, number>;
+}

@@ -7,7 +7,11 @@ import { VehicleSystem } from '../systems/VehicleSystem';
 import { WeaponSystem } from '../systems/WeaponSystem';
 import { EnemyAISystem } from '../systems/EnemyAISystem';
 import { HudOverlay } from '../ui/HudOverlay';
-import type { IncursionData } from '../types/strategy';
+import {
+  SQUAD_SNAPSHOT_KEY,
+  type IncursionData,
+  type SquadSnapshot,
+} from '../types/strategy';
 
 const WORLD_WIDTH = 2400;
 const WORLD_HEIGHT = 2400;
@@ -301,6 +305,9 @@ export class StreetActionScene extends Phaser.Scene {
     this.weaponSystem = new WeaponSystem(this, this.player);
     this.weaponSystem.registerBuildingCollisions(this.buildings);
 
+    // Recupera HP/escudo/munición de la incursión anterior, si la hay.
+    this.applySquadSnapshot();
+
     // Vehículo estacionado en la calle, a 50px del jugador.
     this.vehicleSystem = new VehicleSystem(
       this,
@@ -353,8 +360,11 @@ export class StreetActionScene extends Phaser.Scene {
     this.createResolutionNotice();
     this.hud = new HudOverlay(this.game.canvas);
 
-    // El HUD es DOM: se elimina al salir de la escena para no acumularlo.
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.hud.destroy());
+    // El HUD es DOM y el escuadrón persiste: se guarda y se limpia al salir.
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.saveSquadSnapshot();
+      this.hud.destroy();
+    });
   }
 
   update(_time: number, delta: number): void {
@@ -450,6 +460,72 @@ export class StreetActionScene extends Phaser.Scene {
       yoyo: true,
       repeat: -1,
     });
+  }
+
+  /** Restaura HP/escudo/munición guardados de la incursión anterior. */
+  private applySquadSnapshot(): void {
+    const snapshot = this.registry.get(SQUAD_SNAPSHOT_KEY) as
+      | SquadSnapshot
+      | undefined;
+
+    if (!snapshot || !Array.isArray(snapshot.runners)) {
+      return;
+    }
+
+    // Si el escuadrón quedó completamente caído, se empieza de cero.
+    if (!snapshot.runners.some((runner) => runner.hp > 0)) {
+      return;
+    }
+
+    snapshot.runners.forEach((runner, index) => {
+      const state = this.player.allStates[index];
+      const profile = this.player.allProfiles[index];
+
+      if (!state || !profile) {
+        return;
+      }
+
+      const hp = Number.isFinite(runner.hp)
+        ? Math.round(runner.hp)
+        : profile.maxHp;
+      const shield = Number.isFinite(runner.shield)
+        ? Math.round(runner.shield)
+        : profile.maxShield;
+
+      state.hp = Phaser.Math.Clamp(hp, 0, profile.maxHp);
+      state.shield = Phaser.Math.Clamp(shield, 0, profile.maxShield);
+    });
+
+    const rawIndex = snapshot.activeRunnerIndex;
+    const activeIndex = Number.isFinite(rawIndex)
+      ? Phaser.Math.Clamp(
+          Math.round(rawIndex),
+          0,
+          this.player.runnerCount - 1,
+        )
+      : 0;
+
+    if (activeIndex > 0 && this.player.activateRunner(activeIndex)) {
+      this.weaponSystem.equipWeapon(this.player.activeProfile.weaponId);
+    }
+
+    if (snapshot.weaponAmmo && typeof snapshot.weaponAmmo === 'object') {
+      this.weaponSystem.restoreAmmoSnapshot(snapshot.weaponAmmo);
+    }
+  }
+
+  /** Guarda el estado del escuadrón para la siguiente incursión. */
+  private saveSquadSnapshot(): void {
+    const snapshot: SquadSnapshot = {
+      runners: this.player.allStates.map((state) => ({
+        hp: state.hp,
+        shield: state.shield,
+      })),
+      activeRunnerIndex: this.player.activeRunnerNumber - 1,
+      weaponAmmo: this.weaponSystem.getAmmoSnapshot(),
+    };
+
+    this.registry.set(SQUAD_SNAPSHOT_KEY, snapshot);
   }
 
   /** Teclas 1-4 para alternar el runner activo. */

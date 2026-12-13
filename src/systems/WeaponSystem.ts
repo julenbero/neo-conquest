@@ -288,6 +288,39 @@ export class WeaponSystem {
     };
   }
 
+  /** Munición actual de todas las armas conocidas (para persistir el escuadrón). */
+  getAmmoSnapshot(): Record<string, number> {
+    return {
+      ...Object.fromEntries(this.ammoByWeapon),
+      [this.weaponConfig.id]: this.weaponState.ammo,
+    };
+  }
+
+  /** Restaura la munición guardada por arma y ajusta la equipada. */
+  restoreAmmoSnapshot(snapshot: Record<string, number>): void {
+    for (const [weaponId, ammo] of Object.entries(snapshot)) {
+      if (!Number.isFinite(ammo)) {
+        continue;
+      }
+
+      this.ammoByWeapon.set(
+        weaponId,
+        Phaser.Math.Clamp(Math.floor(ammo), 0, Number.MAX_SAFE_INTEGER),
+      );
+    }
+
+    const current = snapshot[this.weaponConfig.id];
+    if (typeof current === 'number' && Number.isFinite(current)) {
+      this.weaponState.ammo = Phaser.Math.Clamp(
+        Math.floor(current),
+        0,
+        this.weaponConfig.magazineSize,
+      );
+      this.weaponState.isReloading = false;
+      this.weaponState.reloadEndsAt = 0;
+    }
+  }
+
   /** Permite silenciar los disparos mientras el jugador conduce. */
   setFiringEnabled(enabled: boolean): void {
     this.firingEnabled = enabled;

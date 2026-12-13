@@ -5,13 +5,14 @@ import {
   processFactionTurn,
   type WorldStateSource,
 } from '../services/awsService';
-import type {
-  District,
-  DistrictRoute,
-  Faction,
-  IncursionData,
-  IncursionResult,
-  StrategyMapData,
+import {
+  SQUAD_SNAPSHOT_KEY,
+  type District,
+  type DistrictRoute,
+  type Faction,
+  type IncursionData,
+  type IncursionResult,
+  type StrategyMapData,
 } from '../types/strategy';
 
 /** Zona del mapa donde se proyectan las coordenadas de los distritos. */
@@ -55,6 +56,24 @@ function toColor(cssColor: string): number {
   return Phaser.Display.Color.HexStringToColor(cssColor).color;
 }
 
+/** Copia un distrito para conservar intacto el estado inicial del JSON. */
+function cloneDistrict(district: District): District {
+  return {
+    ...district,
+    neighbors: [...district.neighbors],
+    coordinates: { ...district.coordinates },
+    commander: { ...district.commander },
+  };
+}
+
+const strategyData = districtsData as unknown as StrategyMapData;
+
+/**
+ * Copia prístina del JSON tomada al cargar el módulo. La campaña muta
+ * `strategyData`, pero «Reiniciar Campaña» siempre parte de esta base.
+ */
+const INITIAL_DISTRICTS: District[] = strategyData.districts.map(cloneDistrict);
+
 /**
  * StrategyScene
  *
@@ -89,6 +108,7 @@ export class StrategyScene extends Phaser.Scene {
   private reinforcementPoints = REINFORCEMENT_POINTS_PER_TURN;
   private pointsText!: Phaser.GameObjects.Text;
   private incursionResult?: IncursionResult;
+  private initialDistricts: District[] = [];
   private intelText!: Phaser.GameObjects.Text;
   private turnButton!: ActionButton;
   private factionTurnPending = false;
@@ -129,6 +149,9 @@ export class StrategyScene extends Phaser.Scene {
     for (const district of this.mapData.districts) {
       this.districtsById.set(district.id, district);
     }
+
+    // Copia intacta para poder reiniciar la campaña.
+    this.initialDistricts = INITIAL_DISTRICTS;
 
     this.drawBackground();
     this.createHeader();
@@ -195,9 +218,9 @@ export class StrategyScene extends Phaser.Scene {
 
     // Marco del mapa táctico.
     bg.lineStyle(1, 0x1e3a4a, 0.9);
-    bg.strokeRoundedRect(40, 126, 852, 542, 10);
+    bg.strokeRoundedRect(40, 126, 852, 524, 10);
     bg.lineStyle(1, 0x22d3ee, 0.12);
-    bg.strokeRoundedRect(44, 130, 844, 534, 9);
+    bg.strokeRoundedRect(44, 130, 844, 516, 9);
 
     // Separadores superior e inferior.
     bg.lineStyle(1, 0x22d3ee, 0.3);
@@ -676,21 +699,12 @@ export class StrategyScene extends Phaser.Scene {
       })
       .setDepth(21);
 
-    this.intelText = this.add
-      .text(x, 518, 'SIN INFORMES DEL TURNO RIVAL.', {
-        fontFamily: FONT_FAMILY,
-        fontSize: '9px',
-        color: '#475569',
-        wordWrap: { width: contentWidth },
-      })
-      .setDepth(21);
-
     const buttonX = PANEL_X + PANEL_WIDTH / 2;
     this.createButton(
       buttonX,
-      556,
+      540,
       contentWidth,
-      28,
+      26,
       'REFORZAR',
       0x22d3ee,
       false,
@@ -698,9 +712,9 @@ export class StrategyScene extends Phaser.Scene {
     );
     this.createButton(
       buttonX,
-      590,
+      572,
       contentWidth,
-      28,
+      26,
       'INCURSIONAR',
       0xff2bd6,
       true,
@@ -708,9 +722,9 @@ export class StrategyScene extends Phaser.Scene {
     );
     this.turnButton = this.createButton(
       buttonX,
-      624,
+      604,
       contentWidth,
-      28,
+      26,
       'FIN DE TURNO',
       0xfbbf24,
       false,
@@ -718,9 +732,19 @@ export class StrategyScene extends Phaser.Scene {
         void this.endTurn();
       },
     );
+    this.createButton(
+      buttonX,
+      636,
+      contentWidth,
+      26,
+      'REINICIAR CAMPAÑA',
+      0xf87171,
+      false,
+      () => this.restartCampaign(),
+    );
 
     this.panelHint = this.add
-      .text(buttonX, 650, 'Selecciona un distrito del mapa.', {
+      .text(buttonX, 656, 'Selecciona un distrito del mapa.', {
         fontFamily: FONT_FAMILY,
         fontSize: '9px',
         color: '#64748b',
@@ -732,11 +756,21 @@ export class StrategyScene extends Phaser.Scene {
   }
 
   private createFooter(): void {
+    // Informe del turno rival (AWS o respaldo local).
+    this.intelText = this.add
+      .text(24, 658, 'SIN INFORMES DEL TURNO RIVAL.', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '9px',
+        color: '#475569',
+        wordWrap: { width: 860 },
+      })
+      .setDepth(10);
+
     this.add
       .text(
         24,
         696,
-        'CLIC: SELECCIONAR DISTRITO · REFORZAR: +1 GUARNICIÓN · INCURSIONAR: DESPLIEGUE TÁCTICO · FIN DE TURNO: IA RIVAL',
+        'CLIC: SELECCIONAR · REFORZAR: +1 GUARNICIÓN · INCURSIONAR: DESPLIEGUE · FIN DE TURNO: IA RIVAL · REINICIAR: CAMPAÑA NUEVA',
         {
           fontFamily: FONT_FAMILY,
           fontSize: '9px',
@@ -918,6 +952,54 @@ export class StrategyScene extends Phaser.Scene {
     this.lastAction = `incursión ${this.shortCode(district)} ${
       result.conquered ? 'victoriosa' : 'fallida'
     }`;
+  }
+
+  /** Restaura distritos, puntos y escuadrón al estado inicial del JSON. */
+  private restartCampaign(): void {
+    const initialById = new Map(
+      this.initialDistricts.map((district) => [district.id, district]),
+    );
+
+    for (const district of this.mapData.districts) {
+      const source = initialById.get(district.id);
+
+      if (!source) {
+        continue;
+      }
+
+      district.owner = source.owner;
+      district.garrison = source.garrison;
+      district.fortificationLevel = source.fortificationLevel;
+    }
+
+    for (const view of this.districtViews) {
+      this.refreshDistrictVisuals(view.district);
+    }
+
+    this.reinforcementPoints = REINFORCEMENT_POINTS_PER_TURN;
+    this.updatePointsDisplay();
+    this.lastAction = 'reinicio de campaña';
+    this.incursionResult = undefined;
+
+    // El escuadrón vuelve a nacer con HP, escudo y munición completos.
+    this.registry.remove(SQUAD_SNAPSHOT_KEY);
+
+    const initial =
+      this.mapData.districts.find((district) =>
+        this.getFaction(district.owner).isPlayer,
+      ) ?? this.mapData.districts[0];
+
+    if (initial) {
+      this.selectDistrict(initial.id);
+    }
+
+    this.intelText
+      .setText('SIN INFORMES DEL TURNO RIVAL.')
+      .setColor('#475569');
+    this.showBanner('CAMPAÑA REINICIADA', '#22d3ee');
+    this.panelHint
+      .setText('Distritos, puntos y escuadrón restaurados.')
+      .setColor('#34d399');
   }
 
   /** Repinta un nodo tras cambiar de dueño o de guarnición. */
