@@ -45,6 +45,14 @@ const VEHICLE_HIT_FLASH_MS = 70;
 const VEHICLE_DAMAGED_TEXTURES: Readonly<Record<string, string>> = {
   [VEHICLE_TEXTURE_KEYS.armored]: VEHICLE_TEXTURE_KEYS.armoredDamaged,
   [VEHICLE_TEXTURE_KEYS.police]: VEHICLE_TEXTURE_KEYS.policeDamaged,
+  [VEHICLE_TEXTURE_KEYS.sedan]: VEHICLE_TEXTURE_KEYS.sedanDamaged,
+};
+
+/** Variante "destruido en llamas" por vehículo base. */
+const VEHICLE_WRECKED_TEXTURES: Readonly<Record<string, string>> = {
+  [VEHICLE_TEXTURE_KEYS.armored]: VEHICLE_TEXTURE_KEYS.armoredWrecked,
+  [VEHICLE_TEXTURE_KEYS.police]: VEHICLE_TEXTURE_KEYS.policeWrecked,
+  [VEHICLE_TEXTURE_KEYS.sedan]: VEHICLE_TEXTURE_KEYS.sedanWrecked,
 };
 
 /** A partir de este porcentaje de vida el vehículo humea y arde. */
@@ -221,7 +229,7 @@ export class VehicleSystem {
 
     this.hp = Math.max(0, this.hp - amount);
     this.flashHit();
-    this.refreshConditionTexture();
+    this.updateVehicleFacing();
 
     if (this.hp <= 0) {
       this.wreck();
@@ -256,13 +264,56 @@ export class VehicleSystem {
   }
 
   /**
-   * Vista 2.5D: el vehículo nunca gira en ángulo completo (evita quedar boca
-   * abajo). Mantiene la postura vertical y solo se voltea en horizontal según
-   * el rumbo. La velocidad y el cuerpo físico siguen usando `heading`.
+   * Selecciona la textura direccional según el sector de 45° del rumbo
+   * (`heading`) y aplica el espejado horizontal necesario. El sprite se
+   * mantiene sin rotación (setRotation(0)) para que nunca quede boca abajo.
    */
   private updateVehicleFacing(): void {
     this.vehicle.setRotation(0);
-    this.vehicle.setFlipX(Math.cos(this.heading) < 0);
+
+    let key: string;
+    if (this.wrecked) {
+      key = VEHICLE_WRECKED_TEXTURES[this.baseTextureKey];
+    } else if (this.hp / VEHICLE_MAX_HP <= VEHICLE_DAMAGE_RATIO) {
+      key = VEHICLE_DAMAGED_TEXTURES[this.baseTextureKey];
+    } else {
+      key = this.vehicleDirKeyForAngle(this.heading);
+    }
+    if (key && this.scene.textures.exists(key) && key !== this.conditionTextureKey) {
+      this.conditionTextureKey = key;
+      this.vehicle.setTexture(key);
+      applyVehicleSpriteSize(this.vehicle);
+    }
+    const normalized =
+      ((this.heading % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    this.vehicle.setFlipX(Math.cos(normalized) < 0);
+  }
+
+  /**
+   * Devuelve la clave de la vista direccional para el ángulo dado. Los
+   * sectores de 45° se asignan a dir_e, dir_se, dir_s, dir_se (espejado),
+   * dir_w, dir_nw (espejado), dir_n, dir_ne; el espejado se aplica con
+   * setFlipX cuando la vista natural apunta a la izquierda.
+   */
+  private vehicleDirKeyForAngle(angle: number): string {
+    const normalized =
+      ((angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    const sector = Math.round(normalized / (Math.PI / 4)) % 8;
+    const suffixes = [
+      'DirE',
+      'DirSE',
+      'DirS',
+      'DirSE',
+      'DirW',
+      'DirNW',
+      'DirN',
+      'DirNE',
+    ];
+    const suffix = suffixes[sector];
+    const base = this.baseTextureKey.replace('vehicle_', '');
+    return (VEHICLE_TEXTURE_KEYS as unknown as Record<string, string>)[
+      `${base}${suffix}`
+    ];
   }
 
   /** Humo y llamas cuando la integridad del vehículo es baja. */
@@ -377,32 +428,9 @@ export class VehicleSystem {
     });
   }
 
-  /**
-   * Cambia a la textura de avería cuando la integridad es baja o el vehículo
-   * queda destruido, solo si esa variante existe en la escena. Recalcula
-   * tamaño, origen y cuerpo para la nueva imagen.
-   */
-  private refreshConditionTexture(): void {
-    const damagedKey = VEHICLE_DAMAGED_TEXTURES[this.baseTextureKey];
-    if (!damagedKey || !this.scene.textures.exists(damagedKey)) {
-      return;
-    }
-
-    const target =
-      this.wrecked || this.hp / VEHICLE_MAX_HP <= VEHICLE_DAMAGE_RATIO
-        ? damagedKey
-        : this.baseTextureKey;
-    if (target === this.conditionTextureKey) {
-      return;
-    }
-
-    this.conditionTextureKey = target;
-    this.vehicle.setTexture(target);
-    applyVehicleSpriteSize(this.vehicle);
-  }
-
   /** Destello rojo breve al recibir un impacto. */
-  private flashHit(): void {    this.vehicle.setTintFill(0xff6b6b);
+  private flashHit(): void {
+    this.vehicle.setTintFill(0xff6b6b);
     this.hitFlashTimer?.remove(false);
     this.hitFlashTimer = this.scene.time.delayedCall(
       VEHICLE_HIT_FLASH_MS,
@@ -422,7 +450,7 @@ export class VehicleSystem {
 
     this.wrecked = true;
     this.hitFlashTimer?.remove(false);
-    this.refreshConditionTexture();
+    this.updateVehicleFacing();
 
     if (this.driving) {
       this.exitVehicle(this.scene.time.now);
@@ -520,6 +548,23 @@ export class VehicleSystem {
     this.scene.cameras.main.startFollow(this.player, true, 0.1, 0.1);
   }
 
+  /**
+   * Ángulo objetivo según las teclas direccionales: arriba (-y), abajo (+y),
+   * izquierda (pi), derecha (0) y diagonales.
+   */
+  private targetAngleFromKeys(): number | null {
+    const right = this.keys.right.isDown ? 1 : 0;
+    const left = this.keys.left.isDown ? 1 : 0;
+    const up = this.keys.up.isDown ? 1 : 0;
+    const down = this.keys.down.isDown ? 1 : 0;
+    const dx = right - left;
+    const dy = up - down;
+    if (dx === 0 && dy === 0) {
+      return null;
+    }
+    return Math.atan2(dy, dx);
+  }
+
   private updateDriving(delta: number): void {
     const body = this.vehicle.body as Phaser.Physics.Arcade.Body;
     const deltaSeconds = Math.min(delta / 1000, MAX_DELTA_SECONDS);
@@ -539,9 +584,6 @@ export class VehicleSystem {
 
     const throttle = this.keys.up.isDown;
     const brakeOrReverse = this.keys.down.isDown;
-    const steer =
-      (this.keys.right.isDown ? 1 : 0) - (this.keys.left.isDown ? 1 : 0);
-
     if (throttle) {
       body.setAcceleration(
         forwardX * acceleration,
@@ -559,19 +601,17 @@ export class VehicleSystem {
       body.setAcceleration(0, 0);
     }
 
-    // El giro gana agilidad con la velocidad y se invierte en marcha atrás.
-    const absoluteSpeed = Math.abs(forwardSpeed);
-    if (steer !== 0 && absoluteSpeed > 6) {
-      const speedRatio = Phaser.Math.Clamp(
-        absoluteSpeed / MAX_FORWARD_SPEED,
-        0,
-        1,
-      );
-      const agility = 0.3 + 0.7 * speedRatio;
-      const direction = forwardSpeed >= 0 ? 1 : -1;
-
-      this.heading +=
-        steer * MAX_TURN_RATE * agility * direction * deltaSeconds;
+    // Controles direccionales directos: la dirección objetivo es la de las
+    // teclas (arriba/abajo/izquierda/derecha o diagonales).
+    const targetAngle = this.targetAngleFromKeys();
+    if (targetAngle !== null) {
+      let diff = targetAngle - this.heading;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      const maxStep = MAX_TURN_RATE * deltaSeconds;
+      if (Math.abs(diff) > maxStep) {
+        this.heading += Math.abs(diff) > maxStep ? Math.sign(diff) * maxStep : diff;
+      }
     }
 
     // Descompone la velocidad en avance y derrape lateral, y amortigua el

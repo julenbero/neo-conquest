@@ -168,6 +168,14 @@ export class WeaponSystem {
     graphics.destroy();
   }
 
+/** Fuente de disparo alternativa (p. ej. el cañón del vehículo). */
+  private shooterOverride: { x: number; y: number } | null = null;
+
+  /** Fija la posición del cañón como fuente de disparo, o null para el jugador. */
+  setShooterOverride(shooter: { x: number; y: number } | null): void {
+    this.shooterOverride = shooter;
+  }
+
   constructor(scene: Phaser.Scene, player: PlayerController) {
     this.scene = scene;
     this.player = player;
@@ -403,9 +411,29 @@ export class WeaponSystem {
       -this.weaponConfig.spread / 2,
       this.weaponConfig.spread / 2,
     );
-    const shotAngle = this.player.aimAngle + spreadOffset;
-    const muzzleX = this.player.x + Math.cos(shotAngle) * MUZZLE_OFFSET;
-    const muzzleY = this.player.y + Math.sin(shotAngle) * MUZZLE_OFFSET;
+    const shooter = this.shooterOverride ?? this.player;
+    let shotAngle: number;
+    let muzzleX: number;
+    let muzzleY: number;
+    if (this.shooterOverride) {
+      // Disparo desde el cañón del vehículo: apunta a la posición del cursor
+      // en coordenadas de mundo.
+      const pointer = this.scene.input.activePointer;
+      pointer.updateWorldPoint(this.scene.cameras.main);
+      const targetAngle = Phaser.Math.Angle.Between(
+        shooter.x,
+        shooter.y,
+        pointer.worldX,
+        pointer.worldY,
+      );
+      shotAngle = targetAngle + spreadOffset;
+      muzzleX = shooter.x + Math.cos(shotAngle) * MUZZLE_OFFSET;
+      muzzleY = shooter.y + Math.sin(shotAngle) * MUZZLE_OFFSET;
+    } else {
+      shotAngle = this.player.aimAngle + spreadOffset;
+      muzzleX = this.player.x + Math.cos(shotAngle) * MUZZLE_OFFSET;
+      muzzleY = this.player.y + Math.sin(shotAngle) * MUZZLE_OFFSET;
+    }
 
     const bullet = this.bullets.get(
       muzzleX,

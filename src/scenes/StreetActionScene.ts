@@ -448,9 +448,16 @@ export class StreetActionScene extends Phaser.Scene {
     this.updateRunnerSwitch();
     this.updateAbilityInput();
     this.updateAbilityEffects(delta);
-    this.weaponSystem.setFiringEnabled(!this.vehicleSystem.isDriving);
+    // El arma dispara también desde el cañón del vehículo mientras el
+    // jugador conduce; la fuente de disparo se actualiza cada frame.
+    this.weaponSystem.setFiringEnabled(true);
     this.player.update(delta);
     this.vehicleSystem.update(delta);
+    this.weaponSystem.setShooterOverride(
+      this.vehicleSystem.isDriving
+        ? { x: this.vehicleSystem.sprite.x, y: this.vehicleSystem.sprite.y }
+        : null,
+    );
     this.weaponSystem.update(delta);
     this.enemyAiSystem.update();
     this.updateHud();

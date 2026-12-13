@@ -27,6 +27,31 @@ export const VEHICLE_TEXTURE_KEYS = {
   sedan: 'vehicle_sedan',
   armoredDamaged: 'vehicle_armored_damaged',
   policeDamaged: 'vehicle_police_damaged',
+  sedanDamaged: 'vehicle_sedan_damaged',
+  armoredDirS: 'vehicle_armored_dir_s',
+  armoredDirSE: 'vehicle_armored_dir_se',
+  armoredDirE: 'vehicle_armored_dir_e',
+  armoredDirNE: 'vehicle_armored_dir_ne',
+  armoredDirN: 'vehicle_armored_dir_n',
+  armoredDirNW: 'vehicle_armored_dir_nw',
+  armoredDirW: 'vehicle_armored_dir_w',
+  policeDirS: 'vehicle_police_dir_s',
+  policeDirSE: 'vehicle_police_dir_se',
+  policeDirE: 'vehicle_police_dir_e',
+  policeDirNE: 'vehicle_police_dir_ne',
+  policeDirN: 'vehicle_police_dir_n',
+  policeDirNW: 'vehicle_police_dir_nw',
+  policeDirW: 'vehicle_police_dir_w',
+  sedanDirS: 'vehicle_sedan_dir_s',
+  sedanDirSE: 'vehicle_sedan_dir_se',
+  sedanDirE: 'vehicle_sedan_dir_e',
+  sedanDirNE: 'vehicle_sedan_dir_ne',
+  sedanDirN: 'vehicle_sedan_dir_n',
+  sedanDirNW: 'vehicle_sedan_dir_nw',
+  sedanDirW: 'vehicle_sedan_dir_w',
+  armoredWrecked: 'vehicle_armored_wrecked',
+  policeWrecked: 'vehicle_police_wrecked',
+  sedanWrecked: 'vehicle_sedan_wrecked',
 } as const;
 
 export const VEHICLE_TEXTURE_KEY = VEHICLE_TEXTURE_KEYS.armored;
@@ -198,40 +223,44 @@ export const RUNNER_GRID_REGIONS: Readonly<Record<string, SpriteRegion>> =
  * ilustración; las claves sin región conservan el respaldo procedural.
  */
 export const VEHICLE_GRID_REGIONS: Readonly<Record<string, SpriteRegion>> = {
-  // Vehículo blindado del jugador.
-  [VEHICLE_TEXTURE_KEYS.armored]: {
-    x: 608,
-    y: 228,
-    width: 310,
-    height: 196,
-  },
-  // Patrulla policial.
-  [VEHICLE_TEXTURE_KEYS.police]: {
-    x: 290,
-    y: 216,
-    width: 284,
-    height: 252,
-  },
-  // Sedán civil aparcado.
-  [VEHICLE_TEXTURE_KEYS.sedan]: {
-    x: 1730,
-    y: 228,
-    width: 288,
-    height: 196,
-  },
-  // Variantes de daño de la segunda fila (mismas columnas).
-  [VEHICLE_TEXTURE_KEYS.armoredDamaged]: {
-    x: 608,
-    y: 730,
-    width: 314,
-    height: 164,
-  },
-  [VEHICLE_TEXTURE_KEYS.policeDamaged]: {
-    x: 290,
-    y: 724,
-    width: 286,
-    height: 216,
-  },
+  // Fila 0: vehículo blindado (7 vistas direccionales + dañado + destruido).
+  // Columnas: 0 dir_s, 1 dir_se, 2 dir_e, 3 dir_ne, 4 dir_n,
+  //          5 dir_nw, 6 dir_w, 7 dañado, 8 destruido.
+  [VEHICLE_TEXTURE_KEYS.armoredDirS]: { x: 72, y: 180, width: 187, height: 290 },
+  [VEHICLE_TEXTURE_KEYS.armoredDirSE]: { x: 282, y: 180, width: 297, height: 290 },
+  [VEHICLE_TEXTURE_KEYS.armoredDirE]: { x: 597, y: 180, width: 328, height: 290 },
+  [VEHICLE_TEXTURE_KEYS.armoredDirNE]: { x: 938, y: 180, width: 287, height: 290 },
+  [VEHICLE_TEXTURE_KEYS.armoredDirN]: { x: 1248, y: 180, width: 176, height: 290 },
+  [VEHICLE_TEXTURE_KEYS.armoredDirNW]: { x: 1442, y: 180, width: 275, height: 290 },
+  [VEHICLE_TEXTURE_KEYS.armoredDirW]: { x: 1721, y: 180, width: 307, height: 290 },
+  [VEHICLE_TEXTURE_KEYS.armoredDamaged]: { x: 2036, y: 180, width: 302, height: 290 },
+  [VEHICLE_TEXTURE_KEYS.armoredWrecked]: { x: 2340, y: 180, width: 297, height: 290 },
+  // Alias de la vista base (dir_e) para no romper las referencias existentes.
+  [VEHICLE_TEXTURE_KEYS.armored]: { x: 597, y: 180, width: 328, height: 290 },
+  // Fila 1: patrulla policial.
+  [VEHICLE_TEXTURE_KEYS.policeDirS]: { x: 72, y: 690, width: 181, height: 252 },
+  [VEHICLE_TEXTURE_KEYS.policeDirSE]: { x: 282, y: 690, width: 302, height: 252 },
+  [VEHICLE_TEXTURE_KEYS.policeDirE]: { x: 597, y: 690, width: 328, height: 252 },
+  [VEHICLE_TEXTURE_KEYS.policeDirNE]: { x: 939, y: 690, width: 286, height: 252 },
+  [VEHICLE_TEXTURE_KEYS.policeDirN]: { x: 1248, y: 690, width: 171, height: 252 },
+  [VEHICLE_TEXTURE_KEYS.policeDirNW]: { x: 1442, y: 690, width: 271, height: 252 },
+  [VEHICLE_TEXTURE_KEYS.policeDirW]: { x: 1721, y: 690, width: 302, height: 252 },
+  [VEHICLE_TEXTURE_KEYS.policeDamaged]: { x: 2036, y: 690, width: 295, height: 252 },
+  [VEHICLE_TEXTURE_KEYS.policeWrecked]: { x: 2340, y: 690, width: 286, height: 252 },
+  // Alias de la vista base (dir_e) para no romper las referencias existentes.
+  [VEHICLE_TEXTURE_KEYS.police]: { x: 597, y: 690, width: 328, height: 252 },
+  // Fila 2: sedán civil.
+  [VEHICLE_TEXTURE_KEYS.sedanDirS]: { x: 72, y: 1180, width: 181, height: 238 },
+  [VEHICLE_TEXTURE_KEYS.sedanDirSE]: { x: 282, y: 1180, width: 297, height: 238 },
+  [VEHICLE_TEXTURE_KEYS.sedanDirE]: { x: 597, y: 1180, width: 328, height: 238 },
+  [VEHICLE_TEXTURE_KEYS.sedanDirNE]: { x: 944, y: 1180, width: 281, height: 238 },
+  [VEHICLE_TEXTURE_KEYS.sedanDirN]: { x: 1248, y: 1180, width: 176, height: 238 },
+  [VEHICLE_TEXTURE_KEYS.sedanDirNW]: { x: 1442, y: 1180, width: 271, height: 238 },
+  [VEHICLE_TEXTURE_KEYS.sedanDirW]: { x: 1722, y: 1180, width: 301, height: 238 },
+  [VEHICLE_TEXTURE_KEYS.sedanDamaged]: { x: 2041, y: 1180, width: 291, height: 238 },
+  [VEHICLE_TEXTURE_KEYS.sedanWrecked]: { x: 2340, y: 1180, width: 286, height: 238 },
+  // Alias de la vista base (dir_e) para no romper las referencias existentes.
+  [VEHICLE_TEXTURE_KEYS.sedan]: { x: 597, y: 1180, width: 328, height: 238 },
 };
 
 /**
