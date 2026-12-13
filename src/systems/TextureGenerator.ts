@@ -610,6 +610,12 @@ export const PROP_TEXTURE_KEYS = {
 /** Destello de boca de cañón. */
 export const MUZZLE_FLASH_TEXTURE_KEY = 'muzzle-flash';
 
+/** Partícula procedural suave para el humo de los edificios. */
+export const SMOKE_PARTICLE_TEXTURE_KEY = 'smoke-particle';
+
+/** Partícula procedural cálida para llamas y chispas. */
+export const FLAME_PARTICLE_TEXTURE_KEY = 'flame-particle';
+
 const CHARACTER_SIZE = 48;
 const VEHICLE_WIDTH = 76;
 const VEHICLE_HEIGHT = 44;
@@ -739,6 +745,8 @@ export class TextureGenerator {
     TextureGenerator.generateCrater(scene);
     TextureGenerator.generateFuego(scene);
     TextureGenerator.generateMuzzleFlash(scene);
+    TextureGenerator.generateSmokeParticle(scene);
+    TextureGenerator.generateFlameParticle(scene);
   }
 
   // -------------------------------------------------------------------------
@@ -1548,6 +1556,50 @@ export class TextureGenerator {
     g.fillCircle(18, 11, 0.8);
 
     TextureGenerator.finish(g, key, 24, 32);
+  }
+
+  private static generateSmokeParticle(scene: Phaser.Scene): void {
+    const key = SMOKE_PARTICLE_TEXTURE_KEY;
+
+    if (scene.textures.exists(key)) {
+      return;
+    }
+
+    const g = TextureGenerator.begin(scene);
+
+    // Núcleo gris suave con halo translúcido.
+    g.fillStyle(0x9aa3ad, 0.1);
+    g.fillCircle(16, 16, 15);
+    g.fillStyle(0x7d8794, 0.16);
+    g.fillCircle(16, 16, 12);
+    g.fillStyle(0x59636f, 0.22);
+    g.fillCircle(16, 16, 9);
+    g.fillStyle(0x424b56, 0.28);
+    g.fillCircle(16, 16, 6);
+
+    TextureGenerator.finish(g, key, 32, 32);
+  }
+
+  private static generateFlameParticle(scene: Phaser.Scene): void {
+    const key = FLAME_PARTICLE_TEXTURE_KEY;
+
+    if (scene.textures.exists(key)) {
+      return;
+    }
+
+    const g = TextureGenerator.begin(scene);
+
+    // Resplandor cálido y núcleo brillante; el tinte del emisor varía el color.
+    g.fillStyle(0xff6b00, 0.16);
+    g.fillCircle(12, 12, 11);
+    g.fillStyle(0xff8a1e, 0.34);
+    g.fillCircle(12, 12, 8);
+    g.fillStyle(0xffb703, 0.66);
+    g.fillCircle(12, 12, 5.5);
+    g.fillStyle(0xfff3c4, 0.95);
+    g.fillCircle(12, 12, 2.8);
+
+    TextureGenerator.finish(g, key, 24, 24);
   }
 
   private static generateMuzzleFlash(scene: Phaser.Scene): void {

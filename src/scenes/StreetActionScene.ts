@@ -7,7 +7,9 @@ import { VehicleSystem } from '../systems/VehicleSystem';
 import { WeaponSystem } from '../systems/WeaponSystem';
 import { EnemyAISystem } from '../systems/EnemyAISystem';
 import {
+  FLAME_PARTICLE_TEXTURE_KEY,
   PROP_TEXTURE_KEYS,
+  SMOKE_PARTICLE_TEXTURE_KEY,
   TextureGenerator,
   VEHICLE_TEXTURE_KEYS,
   getBuildingChaosLevel,
@@ -52,6 +54,25 @@ const CROSSWALK_GAP = 5;
 
 /** Letreros neón que se reparten entre las fachadas. */
 const BUILDING_SIGNS = ['DINER', 'TACTICAL', 'NEXUS', 'RAMEN', 'HOTEL'];
+
+/** Margen alrededor del viewport para activar efectos de edificios. */
+const BUILDING_FIRE_VIEW_MARGIN = 180;
+
+/** Máximo de edificios dañados con emisores activos a la vez. */
+const MAX_ACTIVE_BUILDING_FIRE_EFFECTS = 18;
+
+/** Intervalo de actualización de la selección de emisores, en ms. */
+const BUILDING_FIRE_UPDATE_INTERVAL_MS = 220;
+
+interface BuildingFireEffect {
+  x: number;
+  y: number;
+  baseY: number;
+  column: number;
+  smoke: Phaser.GameObjects.Particles.ParticleEmitter;
+  flames: Phaser.GameObjects.Particles.ParticleEmitter;
+  glow: Phaser.GameObjects.Image;
+}
 
 interface CityRect {
   x: number;
@@ -323,6 +344,8 @@ export class StreetActionScene extends Phaser.Scene {
   private movementDebugText!: Phaser.GameObjects.Text;
   private buildingTexturePool: string[] = [];
   private buildingChaosLevel: BuildingChaosLevel = 'stable';
+  private buildingFireEffects: BuildingFireEffect[] = [];
+  private nextBuildingFireEffectsAt = 0;
   private lastBuildingTextureKey: string | null = null;
   private mapSeed = 1;
   private cityLayout: CityBlockLayout[] = [];
@@ -539,6 +562,7 @@ export class StreetActionScene extends Phaser.Scene {
     );
     this.weaponSystem.update(delta);
     this.enemyAiSystem.update();
+    this.updateBuildingFireEffects(_time);
     this.updateHud();
     this.checkIncursionResolution();
     this.updateMovementDebug();
@@ -1388,6 +1412,8 @@ export class StreetActionScene extends Phaser.Scene {
       this.buildingChaosLevel,
     ).filter((key) => this.textures.exists(key));
     this.lastBuildingTextureKey = null;
+    this.buildingFireEffects = [];
+    this.nextBuildingFireEffectsAt = 0;
 
     for (const layout of this.cityLayout) {
       const color = NEON_COLORS[(layout.col + layout.row * 2) % NEON_COLORS.length]!;
@@ -1505,6 +1531,127 @@ export class StreetActionScene extends Phaser.Scene {
   }
 
   /**
+   * Crea los emisores nativos de humo/fuego y el resplandor pulsante para un
+   * edificio dañado o en ruinas. Los emisores nacen apagados y se activan
+   * según cercanía al viewport en updateBuildingFireEffects().
+   */
+  private addBuildingFireEffect(
+    x: number,
+    baseY: number,
+    visibleWidth: number,
+    visibleHeight: number,
+    column: number,
+  ): void {
+    const focusRatio =
+      column >= 9 ? 0.12 : column === 8 ? 0.2 : column === 7 ? 0.34 : 0.58;
+    const focusY = baseY - visibleHeight * focusRatio;
+
+    const glow = this.add
+      .image(x, focusY, FLAME_PARTICLE_TEXTURE_KEY)
+      .setDisplaySize(visibleWidth * 0.55, Math.max(visibleHeight * 0.3, 18))
+      .setAlpha(0.18)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(baseY + 1)
+      .setVisible(false);
+    this.tweens.add({
+      targets: glow,
+      alpha: { from: 0.1, to: 0.3 },
+      duration: Phaser.Math.Between(480, 860),
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+
+    const smoke = this.add
+      .particles(x, focusY - 4, SMOKE_PARTICLE_TEXTURE_KEY, {
+        speed: { min: 5, max: 16 },
+        angle: { min: 252, max: 288 },
+        lifespan: { min: 1600, max: 3200 },
+        quantity: 1,
+        frequency: column >= 9 ? 520 : column === 8 ? 420 : column === 7 ? 340 : 240,
+        scale: { start: 0.45, end: 1.7 },
+        alpha: { start: 0.34, end: 0 },
+        tint: [0x2f3742, 0x59636f, 0x8a939e],
+        blendMode: Phaser.BlendModes.NORMAL,
+        maxAliveParticles: 12,
+        emitting: false,
+      })
+      .setDepth(baseY + 3);
+
+    const flames = this.add
+      .particles(x, focusY + 4, FLAME_PARTICLE_TEXTURE_KEY, {
+        speed: { min: 14, max: 48 },
+        angle: { min: 250, max: 290 },
+        lifespan: { min: 280, max: 700 },
+        quantity: 1,
+        frequency: column >= 9 ? 520 : column === 8 ? 280 : column === 7 ? 130 : 70,
+        scale: { start: 0.85, end: 0.12 },
+        alpha: { start: 0.95, end: 0 },
+        tint: [0xff3b1f, 0xff6b00, 0xffb703, 0xffe08a],
+        blendMode: Phaser.BlendModes.ADD,
+        gravityY: -18,
+        maxAliveParticles: 16,
+        emitting: false,
+      })
+      .setDepth(baseY + 2);
+
+    this.buildingFireEffects.push({
+      x,
+      y: focusY,
+      baseY,
+      column,
+      smoke,
+      flames,
+      glow,
+    });
+  }
+
+  /**
+   * Activa los emisores de los edificios dañados cercanos al viewport,
+   * limitando el número simultáneo para mantener el rendimiento. Se ejecuta
+   * de forma periódica, no en cada frame.
+   */
+  private updateBuildingFireEffects(time: number): void {
+    if (time < this.nextBuildingFireEffectsAt) {
+      return;
+    }
+    this.nextBuildingFireEffectsAt = time + BUILDING_FIRE_UPDATE_INTERVAL_MS;
+
+    const view = this.cameras.main.worldView;
+    const left = view.x - BUILDING_FIRE_VIEW_MARGIN;
+    const right = view.right + BUILDING_FIRE_VIEW_MARGIN;
+    const top = view.y - BUILDING_FIRE_VIEW_MARGIN;
+    const bottom = view.bottom + BUILDING_FIRE_VIEW_MARGIN;
+    const centerX = view.x + view.width / 2;
+    const centerY = view.y + view.height / 2;
+
+    const nearby = this.buildingFireEffects
+      .filter(
+        (effect) =>
+          effect.x >= left &&
+          effect.x <= right &&
+          effect.y >= top &&
+          effect.y <= bottom,
+      )
+      .sort((a, b) => {
+        const distA = (a.x - centerX) ** 2 + (a.y - centerY) ** 2;
+        const distB = (b.x - centerX) ** 2 + (b.y - centerY) ** 2;
+        return distA - distB;
+      });
+    const active = new Set(nearby.slice(0, MAX_ACTIVE_BUILDING_FIRE_EFFECTS));
+
+    for (const effect of this.buildingFireEffects) {
+      const isActive = active.has(effect);
+      effect.smoke.emitting = isActive;
+      effect.flames.emitting = isActive;
+      effect.glow.setVisible(isActive);
+      effect.smoke.setDepth(effect.baseY + 3);
+      effect.flames.setDepth(effect.baseY + 2);
+      effect.glow.setDepth(effect.baseY + 1);
+    }
+  }
+
+  /**
    * Añade un edificio en un lote. La colisión estática se crea únicamente
    * para este edificio y solo cubre su base inferior (nunca el lote ni la
    * manzana completa), de modo que callejones, patios, plazas y aceras
@@ -1585,6 +1732,16 @@ export class StreetActionScene extends Phaser.Scene {
         .setRotation(0)
         .setScale(scale)
         .setDepth(baseY);
+
+      if (column >= 4) {
+        this.addBuildingFireEffect(
+          x,
+          baseY,
+          visibleWidth,
+          visibleHeight,
+          column,
+        );
+      }
       return;
     }
 
