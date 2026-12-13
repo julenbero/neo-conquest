@@ -22,6 +22,9 @@ const MOVE_SPEED_SCALE = 30;
 /** Velocidad de giro suave en radianes por segundo. */
 const TURN_SPEED = 10;
 
+/** Componente horizontal mínima para decidir el espejado del runner. */
+const FLIP_DEAD_ZONE = 0.15;
+
 /** Color neón distintivo de cada runner (mismo orden que squad.json). */
 const RUNNER_COLORS = [0x22d3ee, 0xff2bd6, 0xa855f7, 0x22c55e];
 
@@ -628,8 +631,15 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
     // Vista 2.5D: nada de giros de 360° que dejen al runner de cabeza.
     // Conserva su postura vertical y solo mira a izquierda o derecha.
     this.setRotation(0);
-    this.setFlipX(
-      this.currentAimAngle < -Math.PI / 2 || this.currentAimAngle > Math.PI / 2,
-    );
+
+    // Dirección horizontal de apuntado. Si apunta casi recto arriba o abajo
+    // (sin componente horizontal), se usa la dirección de movimiento para no
+    // parpadear en el límite ±90°. Si tampoco se mueve, conserva la última.
+    const aimDirX = Math.cos(this.currentAimAngle);
+    const horizontal =
+      Math.abs(aimDirX) > FLIP_DEAD_ZONE ? aimDirX : this.moveDirection.x;
+    if (Math.abs(horizontal) > FLIP_DEAD_ZONE) {
+      this.setFlipX(horizontal < 0);
+    }
   }
 }
