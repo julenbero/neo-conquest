@@ -17,6 +17,8 @@ const SHOT_PANIC_RADIUS = 430;
 const VEHICLE_PANIC_RADIUS = 240;
 const FIRE_PANIC_RADIUS = 190;
 const THREAT_SCAN_INTERVAL_MS = 150;
+const WANDERING_ACCELERATION = 90;
+const PANIC_ACCELERATION = 240;
 
 export interface CrowdFireEffectPoint {
   x: number;
@@ -39,6 +41,8 @@ type CrowdState = 'wandering' | 'panicked';
 
 interface CrowdEntity {
   sprite: Phaser.Physics.Arcade.Sprite;
+  shadow: Phaser.GameObjects.Ellipse;
+  velocity: Phaser.Math.Vector2;
   indicator: Phaser.GameObjects.Text;
   row: number;
   animationKey: string;
@@ -169,12 +173,14 @@ export class CrowdSystem {
   syncDepths(): void {
     for (const entity of this.entities) {
       entity.sprite.setDepth(entity.sprite.y);
+      entity.shadow.setPosition(entity.sprite.x, entity.sprite.y + 2);
+      entity.shadow.setDepth(entity.sprite.y - 0.05);
       entity.indicator.setDepth(entity.sprite.y + 5);
     }
   }
 
   /** Actualiza movimiento, pánico, orientación y animación de la multitud. */
-  update(time: number, _delta: number): void {
+  update(time: number, delta: number): void {
     if (this.destroyed) {
       return;
     }
@@ -207,13 +213,35 @@ export class CrowdSystem {
       }
       entity.direction.normalize();
 
-      const speed =
+      const targetSpeed =
         entity.baseSpeed *
         (entity.state === 'panicked' ? entity.panicMultiplier : 1);
-      sprite.setVelocity(entity.direction.x * speed, entity.direction.y * speed);
+      const desiredVelocityX = entity.direction.x * targetSpeed;
+      const desiredVelocityY = entity.direction.y * targetSpeed;
+      const acceleration =
+        entity.state === 'panicked' ? PANIC_ACCELERATION : WANDERING_ACCELERATION;
+      const maxVelocityDelta = acceleration * Math.min(delta / 1000, 0.05);
+      let deltaVelocityX = desiredVelocityX - entity.velocity.x;
+      let deltaVelocityY = desiredVelocityY - entity.velocity.y;
+      const deltaVelocityLength = Math.hypot(deltaVelocityX, deltaVelocityY);
+      if (deltaVelocityLength > maxVelocityDelta && deltaVelocityLength > 0.001) {
+        const scale = maxVelocityDelta / deltaVelocityLength;
+        deltaVelocityX *= scale;
+        deltaVelocityY *= scale;
+      }
+      entity.velocity.x += deltaVelocityX;
+      entity.velocity.y += deltaVelocityY;
+
+      sprite.setVelocity(entity.velocity.x, entity.velocity.y);
       sprite.setRotation(0);
-      sprite.setFlipX(entity.direction.x < 0);
+      sprite.setFlipX(
+        entity.velocity.lengthSq() > 9
+          ? entity.velocity.x < 0
+          : entity.direction.x < 0,
+      );
       sprite.setDepth(sprite.y);
+      entity.shadow.setPosition(sprite.x, sprite.y + 2);
+      entity.shadow.setDepth(sprite.y - 0.05);
 
       entity.indicator
         .setPosition(sprite.x, sprite.y - entity.targetHeight - 10)
@@ -222,7 +250,13 @@ export class CrowdSystem {
           entity.state === 'panicked' && time < entity.indicatorUntil,
         );
 
-      sprite.anims.timeScale = entity.state === 'panicked' ? 1.8 : 0.6;
+      const strideLength =
+        entity.targetHeight * (entity.row < CROWD_CIVILIAN_ROW_COUNT ? 1.25 : 2);
+      sprite.anims.timeScale = Phaser.Math.Clamp(
+        entity.velocity.length() / (strideLength * 1.2),
+        0.35,
+        2,
+      );
     }
   }
 
@@ -236,6 +270,7 @@ export class CrowdSystem {
     this.scene.events.off(PLAYER_FIRED_EVENT, this.handlePlayerFired);
     for (const entity of this.entities) {
       entity.indicator.destroy();
+      entity.shadow.destroy();
       entity.sprite.destroy();
     }
     this.entities.length = 0;
@@ -273,7 +308,20 @@ export class CrowdSystem {
 
       this.applyCrowdSpriteSize(sprite, key, targetHeight);
       sprite.play(animationKey, true);
-      sprite.anims.timeScale = 0.6;
+      sprite.anims.timeScale = 0.35;
+
+      const shadowWidth =
+        targetHeight * (row < CROWD_CIVILIAN_ROW_COUNT ? 1.05 : 2.1);
+      const shadow = this.scene.add
+        .ellipse(
+          position.x,
+          position.y + 2,
+          shadowWidth,
+          shadowWidth * 0.26,
+          0x000000,
+          0.28,
+        )
+        .setDepth(position.y - 0.05);
 
       const indicator = this.scene.add
         .text(position.x, position.y - targetHeight - 10, '!', {
@@ -298,11 +346,13 @@ export class CrowdSystem {
 
       const baseSpeed =
         row < CROWD_CIVILIAN_ROW_COUNT
-          ? Phaser.Math.FloatBetween(34, 52)
-          : Phaser.Math.FloatBetween(48, 72);
+          ? Phaser.Math.FloatBetween(24, 34)
+          : Phaser.Math.FloatBetween(34, 48);
 
       const entity: CrowdEntity = {
         sprite,
+        shadow,
+        velocity: direction.clone().scale(baseSpeed * 0.4),
         indicator,
         row,
         animationKey,
