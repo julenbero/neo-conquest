@@ -41,6 +41,12 @@ const NITRO_TRAIL_FADE_MS = 320;
 const VEHICLE_MAX_HP = 300;
 const VEHICLE_HIT_FLASH_MS = 70;
 
+/** Textura de avería asociada a cada vehículo, si existe en la escena. */
+const VEHICLE_DAMAGED_TEXTURES: Readonly<Record<string, string>> = {
+  [VEHICLE_TEXTURE_KEYS.armored]: VEHICLE_TEXTURE_KEYS.armoredDamaged,
+  [VEHICLE_TEXTURE_KEYS.police]: VEHICLE_TEXTURE_KEYS.policeDamaged,
+};
+
 /** A partir de este porcentaje de vida el vehículo humea y arde. */
 const VEHICLE_DAMAGE_RATIO = 0.4;
 const VEHICLE_FIRE_INTERVAL_MS = 120;
@@ -71,6 +77,8 @@ export class VehicleSystem {
   private nitroTrailAccumulator = 0;
   private hp = VEHICLE_MAX_HP;
   private wrecked = false;
+  private readonly baseTextureKey: string;
+  private conditionTextureKey: string;
   private hitFlashTimer?: Phaser.Time.TimerEvent;
   private fireAccumulator = 0;
   private smokeAccumulator = 0;
@@ -90,6 +98,8 @@ export class VehicleSystem {
       scene.textures.exists(textureKey)
         ? textureKey
         : VEHICLE_TEXTURE_KEYS.armored;
+    this.baseTextureKey = resolvedTexture;
+    this.conditionTextureKey = resolvedTexture;
     this.vehicle = scene.physics.add.sprite(x, y, resolvedTexture);
     this.vehicle.setDepth(y);
     this.vehicle.setCollideWorldBounds(true);
@@ -201,6 +211,7 @@ export class VehicleSystem {
 
     this.hp = Math.max(0, this.hp - amount);
     this.flashHit();
+    this.refreshConditionTexture();
 
     if (this.hp <= 0) {
       this.wreck();
@@ -345,9 +356,32 @@ export class VehicleSystem {
     });
   }
 
+  /**
+   * Cambia a la textura de avería cuando la integridad es baja o el vehículo
+   * queda destruido, solo si esa variante existe en la escena. Recalcula
+   * tamaño, origen y cuerpo para la nueva imagen.
+   */
+  private refreshConditionTexture(): void {
+    const damagedKey = VEHICLE_DAMAGED_TEXTURES[this.baseTextureKey];
+    if (!damagedKey || !this.scene.textures.exists(damagedKey)) {
+      return;
+    }
+
+    const target =
+      this.wrecked || this.hp / VEHICLE_MAX_HP <= VEHICLE_DAMAGE_RATIO
+        ? damagedKey
+        : this.baseTextureKey;
+    if (target === this.conditionTextureKey) {
+      return;
+    }
+
+    this.conditionTextureKey = target;
+    this.vehicle.setTexture(target);
+    applyVehicleSpriteSize(this.vehicle);
+  }
+
   /** Destello rojo breve al recibir un impacto. */
-  private flashHit(): void {
-    this.vehicle.setTintFill(0xff6b6b);
+  private flashHit(): void {    this.vehicle.setTintFill(0xff6b6b);
     this.hitFlashTimer?.remove(false);
     this.hitFlashTimer = this.scene.time.delayedCall(
       VEHICLE_HIT_FLASH_MS,
@@ -367,6 +401,7 @@ export class VehicleSystem {
 
     this.wrecked = true;
     this.hitFlashTimer?.remove(false);
+    this.refreshConditionTexture();
 
     if (this.driving) {
       this.exitVehicle(this.scene.time.now);

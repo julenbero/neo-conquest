@@ -196,13 +196,15 @@ export function applyEnemySpriteSize(
 /**
  * Aplica tamaño visible, origen y cuerpo rectangular a un vehículo,
  * manteniendo las colisiones en el mismo tamaño de mundo que antes.
+ * La caja visible sale del recorte de `vehicle_grid` cuando existe.
  */
 export function applyVehicleSpriteSize(
   sprite: Phaser.Physics.Arcade.Sprite,
 ): void {
   const textureKey = sprite.texture.key;
   const { width, height } = getFrameSize(sprite, textureKey);
-  const bounds = VEHICLE_ALPHA_BOUNDS[textureKey];
+  const bounds =
+    getGridSpriteBounds(textureKey) ?? VEHICLE_ALPHA_BOUNDS[textureKey];
   const body = asBody(sprite);
 
   if (!bounds || !isExternalTexture(width, height)) {

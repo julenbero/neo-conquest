@@ -24,6 +24,9 @@ export const ENEMY_TEXTURES = ['enemy_grunt', 'enemy_heavy'] as const;
 export const VEHICLE_TEXTURE_KEYS = {
   armored: 'vehicle_armored',
   police: 'vehicle_police',
+  sedan: 'vehicle_sedan',
+  armoredDamaged: 'vehicle_armored_damaged',
+  policeDamaged: 'vehicle_police_damaged',
 } as const;
 
 export const VEHICLE_TEXTURE_KEY = VEHICLE_TEXTURE_KEYS.armored;
@@ -39,14 +42,16 @@ export const EXTERNAL_SPRITE_BASE = 'assets/sprites';
 /** Rejilla ilustrada con todos los enemigos. */
 export const ENEMY_GRID_KEY = 'enemy_grid';
 
+/** Rejilla ilustrada con todos los vehículos. */
+export const VEHICLE_GRID_KEY = 'vehicle_grid';
+
 export const EXTERNAL_SPRITE_FILES: Readonly<Record<string, string>> = {
   [RUNNER_TEXTURE_KEYS.rex]: 'runner_rex.png',
   [RUNNER_TEXTURE_KEYS.val]: 'runner_val.png',
   [RUNNER_TEXTURE_KEYS.kai]: 'runner_kai.png',
   [RUNNER_TEXTURE_KEYS.chip]: 'runner_chip.png',
-  [VEHICLE_TEXTURE_KEYS.armored]: 'vehicle_armored.png',
-  [VEHICLE_TEXTURE_KEYS.police]: 'vehicle_police.png',
   [ENEMY_GRID_KEY]: 'enemy_grid.png',
+  [VEHICLE_GRID_KEY]: 'vehicle_grid.png',
 };
 
 /** Región rectangular dentro de una textura, en píxeles de origen. */
@@ -69,6 +74,49 @@ export const ENEMY_GRID_REGIONS: Readonly<Record<string, SpriteRegion>> = {
   [ENEMY_TEXTURES[0]]: { x: 88, y: 166, width: 218, height: 270 },
   // Enemigo pesado carmesí (esquina inferior derecha).
   [ENEMY_TEXTURES[1]]: { x: 1894, y: 1204, width: 426, height: 264 },
+};
+
+/**
+ * Regiones de `vehicle_grid.png` (2688x1512) que se extraen como texturas
+ * individuales. Cada columna de la rejilla es un vehículo y la segunda fila
+ * contiene sus variantes de daño. Ajusta aquí las coordenadas si cambia la
+ * ilustración; las claves sin región conservan el respaldo procedural.
+ */
+export const VEHICLE_GRID_REGIONS: Readonly<Record<string, SpriteRegion>> = {
+  // Vehículo blindado del jugador.
+  [VEHICLE_TEXTURE_KEYS.armored]: {
+    x: 608,
+    y: 228,
+    width: 310,
+    height: 196,
+  },
+  // Patrulla policial.
+  [VEHICLE_TEXTURE_KEYS.police]: {
+    x: 290,
+    y: 216,
+    width: 284,
+    height: 252,
+  },
+  // Sedán civil aparcado.
+  [VEHICLE_TEXTURE_KEYS.sedan]: {
+    x: 1730,
+    y: 228,
+    width: 288,
+    height: 196,
+  },
+  // Variantes de daño de la segunda fila (mismas columnas).
+  [VEHICLE_TEXTURE_KEYS.armoredDamaged]: {
+    x: 608,
+    y: 730,
+    width: 314,
+    height: 164,
+  },
+  [VEHICLE_TEXTURE_KEYS.policeDamaged]: {
+    x: 290,
+    y: 724,
+    width: 286,
+    height: 216,
+  },
 };
 
 /**
@@ -217,9 +265,19 @@ const RUNNER_STYLES: RunnerStyle[] = [
 export class TextureGenerator {
   /** Genera todas las texturas que falten en la escena. */
   static generateAll(scene: Phaser.Scene): void {
-    // Primero la rejilla: si existe, sus recortes ocupan las claves de enemigo
-    // y las generaciones procedurales de abajo se saltan por `textures.exists`.
-    TextureGenerator.extractEnemyGrid(scene);
+    // Primero las rejillas: si existen, sus recortes ocupan las claves de
+    // enemigos y vehículos, y las generaciones procedurales de abajo se saltan
+    // por `textures.exists`.
+    TextureGenerator.extractSpriteGrid(
+      scene,
+      ENEMY_GRID_KEY,
+      ENEMY_GRID_REGIONS,
+    );
+    TextureGenerator.extractSpriteGrid(
+      scene,
+      VEHICLE_GRID_KEY,
+      VEHICLE_GRID_REGIONS,
+    );
 
     for (const style of RUNNER_STYLES) {
       TextureGenerator.generateRunner(scene, style);
@@ -229,6 +287,7 @@ export class TextureGenerator {
     TextureGenerator.generateEnemy(scene, ENEMY_TEXTURES[1], true);
     TextureGenerator.generateArmoredVehicle(scene);
     TextureGenerator.generatePoliceVehicle(scene);
+    TextureGenerator.generateSedan(scene);
     TextureGenerator.generateFarola(scene);
     TextureGenerator.generateHidrante(scene);
     TextureGenerator.generateSenal(scene);
@@ -238,21 +297,25 @@ export class TextureGenerator {
   }
 
   // -------------------------------------------------------------------------
-  // Rejilla de enemigos
+  // Rejillas de sprites
   // -------------------------------------------------------------------------
 
   /**
-   * Extrae de `enemy_grid` las regiones de `ENEMY_GRID_REGIONS` como texturas
-   * individuales, recortando el fondo claro. Si la rejilla no está cargada, o
-   * una región no deja píxeles visibles, la clave se queda sin textura y
-   * `generateEnemy` dibuja el respaldo procedural.
+   * Extrae de `gridKey` las regiones indicadas como texturas individuales,
+   * recortando el fondo claro. Si la rejilla no está cargada, o una región no
+   * deja píxeles visibles, la clave se queda sin textura y su generador
+   * procedural dibuja el respaldo.
    */
-  private static extractEnemyGrid(scene: Phaser.Scene): void {
-    if (!scene.textures.exists(ENEMY_GRID_KEY)) {
+  private static extractSpriteGrid(
+    scene: Phaser.Scene,
+    gridKey: string,
+    regions: Readonly<Record<string, SpriteRegion>>,
+  ): void {
+    if (!scene.textures.exists(gridKey)) {
       return;
     }
 
-    const source = scene.textures.get(ENEMY_GRID_KEY).getSourceImage();
+    const source = scene.textures.get(gridKey).getSourceImage();
     if (
       !(source instanceof HTMLImageElement) &&
       !(source instanceof HTMLCanvasElement)
@@ -262,7 +325,7 @@ export class TextureGenerator {
     const sourceWidth = source.width;
     const sourceHeight = source.height;
 
-    for (const [key, region] of Object.entries(ENEMY_GRID_REGIONS)) {
+    for (const [key, region] of Object.entries(regions)) {
       if (scene.textures.exists(key)) {
         continue;
       }
@@ -827,6 +890,43 @@ export class TextureGenerator {
     g.fillCircle(36, 13, 11);
     g.fillStyle(0x3b82f6, 0.22);
     g.fillCircle(36, 31, 11);
+
+    // Faros y pilotos.
+    g.fillStyle(0xfff7d6, 1);
+    g.fillRoundedRect(68, 10, 5, 5, 2);
+    g.fillRoundedRect(68, 29, 5, 5, 2);
+    g.fillStyle(0xff2a55, 0.95);
+    g.fillRect(3, 11, 3, 4);
+    g.fillRect(3, 29, 3, 4);
+
+    TextureGenerator.finish(g, key, VEHICLE_WIDTH, VEHICLE_HEIGHT);
+  }
+
+  private static generateSedan(scene: Phaser.Scene): void {
+    const key = VEHICLE_TEXTURE_KEYS.sedan;
+
+    if (scene.textures.exists(key)) {
+      return;
+    }
+
+    const g = TextureGenerator.begin(scene);
+
+    // Sombra.
+    g.fillStyle(0x000000, 0.35);
+    g.fillRoundedRect(4, 9, 70, 34, 10);
+
+    // Carrocería civil.
+    g.fillStyle(0x0f766e, 1);
+    g.fillRoundedRect(2, 6, 72, 32, 10);
+    g.fillStyle(0x14b8a6, 1);
+    g.fillRoundedRect(5, 9, 66, 26, 8);
+
+    // Cabina y ventanas.
+    g.fillStyle(0x0b1220, 1);
+    g.fillRoundedRect(24, 12, 26, 20, 6);
+    g.fillStyle(0x99f6e4, 0.45);
+    g.fillRect(44, 14, 3, 16);
+    g.fillRect(27, 14, 2, 16);
 
     // Faros y pilotos.
     g.fillStyle(0xfff7d6, 1);

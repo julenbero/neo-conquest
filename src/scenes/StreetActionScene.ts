@@ -9,6 +9,7 @@ import { EnemyAISystem } from '../systems/EnemyAISystem';
 import {
   PROP_TEXTURE_KEYS,
   TextureGenerator,
+  VEHICLE_TEXTURE_KEYS,
   preloadExternalSprites,
 } from '../systems/TextureGenerator';
 import { HudOverlay } from '../ui/HudOverlay';
@@ -368,6 +369,16 @@ export class StreetActionScene extends Phaser.Scene {
     const parkedPolice = VehicleSystem.createParked(this, 400, 800);
     this.physics.add.collider(this.player, parkedPolice);
     this.physics.add.collider(this.vehicleSystem.sprite, parkedPolice);
+
+    // Sedán civil aparcado: usa la variante `vehicle_sedan` de la rejilla.
+    const parkedSedan = VehicleSystem.createParked(
+      this,
+      800,
+      800,
+      VEHICLE_TEXTURE_KEYS.sedan,
+    );
+    this.physics.add.collider(this.player, parkedSedan);
+    this.physics.add.collider(this.vehicleSystem.sprite, parkedSedan);
 
     // Las balas impactan en el auto salvo cuando el jugador lo conduce.
     this.weaponSystem.registerVehicleCollisions(
