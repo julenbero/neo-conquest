@@ -155,12 +155,14 @@ function applyCharacterSizing(
 /**
  * Aplica tamaño visible, origen y cuerpo circular a un runner.
  * Funciona tanto con los PNG externos como con la textura procedural 48x48.
+ * Devuelve la altura visible resultante en píxeles de mundo.
  */
 export function applyRunnerSpriteSize(
   sprite: Phaser.Physics.Arcade.Sprite,
   textureKey: string,
 ): number {
-  const bounds = RUNNER_ALPHA_BOUNDS[textureKey];
+  const bounds =
+    getGridSpriteBounds(textureKey) ?? RUNNER_ALPHA_BOUNDS[textureKey];
   return applyCharacterSizing(
     sprite,
     textureKey,

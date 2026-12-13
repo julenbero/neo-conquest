@@ -39,6 +39,9 @@ export const VEHICLE_TEXTURE_KEY = VEHICLE_TEXTURE_KEYS.armored;
  */
 export const EXTERNAL_SPRITE_BASE = 'assets/sprites';
 
+/** Rejilla ilustrada con todos los runners. */
+export const RUNNER_GRID_KEY = 'runner_grid';
+
 /** Rejilla ilustrada con todos los enemigos. */
 export const ENEMY_GRID_KEY = 'enemy_grid';
 
@@ -46,10 +49,7 @@ export const ENEMY_GRID_KEY = 'enemy_grid';
 export const VEHICLE_GRID_KEY = 'vehicle_grid';
 
 export const EXTERNAL_SPRITE_FILES: Readonly<Record<string, string>> = {
-  [RUNNER_TEXTURE_KEYS.rex]: 'runner_rex.png',
-  [RUNNER_TEXTURE_KEYS.val]: 'runner_val.png',
-  [RUNNER_TEXTURE_KEYS.kai]: 'runner_kai.png',
-  [RUNNER_TEXTURE_KEYS.chip]: 'runner_chip.png',
+  [RUNNER_GRID_KEY]: 'runner_grid.png',
   [ENEMY_GRID_KEY]: 'enemy_grid.png',
   [VEHICLE_GRID_KEY]: 'vehicle_grid.png',
 };
@@ -75,6 +75,48 @@ export const ENEMY_GRID_REGIONS: Readonly<Record<string, SpriteRegion>> = {
   // Enemigo pesado carmesí (esquina inferior derecha).
   [ENEMY_TEXTURES[1]]: { x: 1894, y: 1204, width: 426, height: 264 },
 };
+
+/**
+ * Regiones de `runner_grid.png` (2688x1512) que se extraen como texturas
+ * individuales. Cada fila es un runner (Rex, Val, Kai y Chip) y las columnas
+ * son sus poses: la primera es la pose base y la segunda la variante en
+ * movimiento. Ajusta aquí las coordenadas si cambia la ilustración.
+ */
+export const RUNNER_GRID_REGIONS: Readonly<Record<string, SpriteRegion>> = {
+  [RUNNER_TEXTURE_KEYS.rex]: { x: 94, y: 134, width: 252, height: 260 },
+  [runnerMoveTextureKey(RUNNER_TEXTURE_KEYS.rex)]: {
+    x: 362,
+    y: 134,
+    width: 250,
+    height: 260,
+  },
+  [RUNNER_TEXTURE_KEYS.val]: { x: 122, y: 512, width: 156, height: 256 },
+  [runnerMoveTextureKey(RUNNER_TEXTURE_KEYS.val)]: {
+    x: 374,
+    y: 512,
+    width: 162,
+    height: 256,
+  },
+  [RUNNER_TEXTURE_KEYS.kai]: { x: 118, y: 882, width: 180, height: 260 },
+  [runnerMoveTextureKey(RUNNER_TEXTURE_KEYS.kai)]: {
+    x: 370,
+    y: 884,
+    width: 192,
+    height: 258,
+  },
+  [RUNNER_TEXTURE_KEYS.chip]: { x: 92, y: 1274, width: 200, height: 162 },
+  [runnerMoveTextureKey(RUNNER_TEXTURE_KEYS.chip)]: {
+    x: 342,
+    y: 1264,
+    width: 206,
+    height: 172,
+  },
+};
+
+/** Clave de la variante en movimiento de un runner, si se extrajo. */
+export function runnerMoveTextureKey(baseKey: string): string {
+  return `${baseKey}_move`;
+}
 
 /**
  * Regiones de `vehicle_grid.png` (2688x1512) que se extraen como texturas
@@ -268,6 +310,11 @@ export class TextureGenerator {
     // Primero las rejillas: si existen, sus recortes ocupan las claves de
     // enemigos y vehículos, y las generaciones procedurales de abajo se saltan
     // por `textures.exists`.
+    TextureGenerator.extractSpriteGrid(
+      scene,
+      RUNNER_GRID_KEY,
+      RUNNER_GRID_REGIONS,
+    );
     TextureGenerator.extractSpriteGrid(
       scene,
       ENEMY_GRID_KEY,

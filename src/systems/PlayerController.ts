@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import squadData from '../data/squad.json';
 import { applyRunnerSpriteSize } from './TextureSizing';
+import { runnerMoveTextureKey } from './TextureGenerator';
 
 /** Valores de reserva si squad.json no contiene datos válidos. */
 const DEFAULT_MAX_HP = 100;
@@ -204,6 +205,7 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
   private shieldUntil = 0;
   private sprintUntil = 0;
   private currentAimAngle = 0;
+  private currentTextureKey: string;
 
   constructor(scene: Phaser.Scene, x: number, y: number) {
     super(scene, x, y, loadRunnerProfiles()[0]!.textureKey);
@@ -215,6 +217,7 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
     }));
     this.abilityReadyAt = this.profiles.map(() => 0);
     this.moveSpeed = this.profiles[0]!.moveSpeed;
+    this.currentTextureKey = this.texture.key;
 
     scene.add.existing(this);
     scene.physics.add.existing(this);
@@ -415,7 +418,9 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
     const profile = this.activeProfile;
     this.moveSpeed = profile.moveSpeed;
     this.setTexture(profile.textureKey);
+    this.currentTextureKey = profile.textureKey;
     applyRunnerSpriteSize(this, profile.textureKey);
+    this.updateMoveTexture();
 
     // Los efectos temporales pertenecen al runner que los activó.
     this.shieldUntil = 0;
@@ -467,7 +472,30 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
     }
 
     this.updateMovement();
+    this.updateMoveTexture();
     this.updateRotation(delta);
+  }
+
+  /**
+   * Alterna entre la pose base y la variante en movimiento del runner activo
+   * si esa textura se extrajo de la rejilla. Mantiene el tamaño y el cuerpo
+   * sincronizados con la nueva imagen.
+   */
+  private updateMoveTexture(): void {
+    const baseKey = this.activeProfile.textureKey;
+    const moveKey = runnerMoveTextureKey(baseKey);
+    const target =
+      this.moveDirection.lengthSq() > 0 && this.scene.textures.exists(moveKey)
+        ? moveKey
+        : baseKey;
+
+    if (target === this.currentTextureKey) {
+      return;
+    }
+
+    this.currentTextureKey = target;
+    this.setTexture(target);
+    applyRunnerSpriteSize(this, target);
   }
 
   private updateMovement(): void {
