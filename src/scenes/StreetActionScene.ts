@@ -1562,18 +1562,22 @@ export class StreetActionScene extends Phaser.Scene {
       ease: 'Sine.easeInOut',
     });
 
+    const smokeFocusRatio =
+      column >= 9 ? 0.16 : column === 8 ? 0.24 : column === 7 ? 0.42 : 0.8;
+    const smokeY = baseY - visibleHeight * smokeFocusRatio;
+    const smokeSpeedMax = Phaser.Math.Clamp(visibleHeight * 0.2, 26, 58);
     const smoke = this.add
-      .particles(x, focusY - 4, SMOKE_PARTICLE_TEXTURE_KEY, {
-        speed: { min: 5, max: 16 },
-        angle: { min: 252, max: 288 },
-        lifespan: { min: 1600, max: 3200 },
+      .particles(x, smokeY, SMOKE_PARTICLE_TEXTURE_KEY, {
+        speed: { min: smokeSpeedMax * 0.45, max: smokeSpeedMax },
+        angle: { min: 250, max: 290 },
+        lifespan: { min: 2200, max: 3800 },
         quantity: 1,
-        frequency: column >= 9 ? 520 : column === 8 ? 420 : column === 7 ? 340 : 240,
-        scale: { start: 0.45, end: 1.7 },
-        alpha: { start: 0.34, end: 0 },
-        tint: [0x2f3742, 0x59636f, 0x8a939e],
+        frequency: column >= 9 ? 380 : column === 8 ? 300 : column === 7 ? 240 : 170,
+        scale: { start: 0.7, end: 2.3 },
+        alpha: { start: 0.58, end: 0 },
+        tint: [0x8a95a3, 0xb6bfc8, 0xe2e8f0],
         blendMode: Phaser.BlendModes.NORMAL,
-        maxAliveParticles: 12,
+        maxAliveParticles: 20,
         emitting: false,
       })
       .setDepth(baseY + 3);
@@ -1597,7 +1601,7 @@ export class StreetActionScene extends Phaser.Scene {
 
     this.buildingFireEffects.push({
       x,
-      y: focusY,
+      y: smokeY,
       baseY,
       column,
       smoke,

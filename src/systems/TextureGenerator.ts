@@ -1567,14 +1567,15 @@ export class TextureGenerator {
 
     const g = TextureGenerator.begin(scene);
 
-    // Núcleo gris suave con halo translúcido.
-    g.fillStyle(0x9aa3ad, 0.1);
+    // Núcleo gris suave con halo translúcido, suficientemente opaco para
+    // que el humo se distinga sobre las fachadas oscuras.
+    g.fillStyle(0xc7d0d9, 0.2);
     g.fillCircle(16, 16, 15);
-    g.fillStyle(0x7d8794, 0.16);
+    g.fillStyle(0xaeb9c4, 0.32);
     g.fillCircle(16, 16, 12);
-    g.fillStyle(0x59636f, 0.22);
+    g.fillStyle(0x8d99a6, 0.46);
     g.fillCircle(16, 16, 9);
-    g.fillStyle(0x424b56, 0.28);
+    g.fillStyle(0x67727f, 0.6);
     g.fillCircle(16, 16, 6);
 
     TextureGenerator.finish(g, key, 32, 32);
