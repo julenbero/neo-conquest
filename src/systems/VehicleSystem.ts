@@ -1,14 +1,15 @@
 import Phaser from 'phaser';
 import { PlayerController } from './PlayerController';
+import { applyVehicleSpriteSize } from './TextureSizing';
 import {
   PROP_TEXTURE_KEYS,
   VEHICLE_TEXTURE_KEY,
 } from './TextureGenerator';
 
-const VEHICLE_BODY_WIDTH = 52;
-const VEHICLE_BODY_HEIGHT = 26;
-
 /** Velocidades y aceleraciones en píxeles por segundo (o por segundo al cuadrado). */
+const NITRO_GHOST_WIDTH = 52;
+const NITRO_GHOST_HEIGHT = 26;
+
 const MAX_FORWARD_SPEED = 420;
 /** La marcha atrás alcanza la misma velocidad punta que la marcha adelante. */
 const MAX_REVERSE_SPEED = MAX_FORWARD_SPEED;
@@ -89,9 +90,10 @@ export class VehicleSystem {
     this.vehicle.setCollideWorldBounds(true);
     this.vehicle.setImmovable(true);
 
+    applyVehicleSpriteSize(this.vehicle);
+
     const body = this.vehicle.body as Phaser.Physics.Arcade.Body;
     body.setAllowGravity(false);
-    body.setSize(VEHICLE_BODY_WIDTH, VEHICLE_BODY_HEIGHT, true);
     body.setDrag(VEHICLE_DRAG, VEHICLE_DRAG);
     body.setMaxVelocity(MAX_FORWARD_SPEED, MAX_FORWARD_SPEED);
 
@@ -293,8 +295,8 @@ export class VehicleSystem {
       .rectangle(
         this.vehicle.x,
         this.vehicle.y,
-        VEHICLE_BODY_WIDTH,
-        VEHICLE_BODY_HEIGHT,
+        NITRO_GHOST_WIDTH,
+        NITRO_GHOST_HEIGHT,
         0x22d3ee,
         0.3,
       )

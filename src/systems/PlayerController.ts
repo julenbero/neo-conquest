@@ -1,9 +1,6 @@
 import Phaser from 'phaser';
 import squadData from '../data/squad.json';
-
-/** Cuerpo circular de 22px centrado en el sprite 2.5D de 48x48. */
-const PLAYER_BODY_RADIUS = 11;
-const PLAYER_BODY_OFFSET = 13;
+import { applyRunnerSpriteSize } from './TextureSizing';
 
 /** Valores de reserva si squad.json no contiene datos válidos. */
 const DEFAULT_MAX_HP = 100;
@@ -223,8 +220,8 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
     this.setDepth(10);
     this.setCollideWorldBounds(true);
 
-    // Cuerpo circular de 22px centrado en el sprite 2.5D de 48x48.
-    this.setCircle(PLAYER_BODY_RADIUS, PLAYER_BODY_OFFSET, PLAYER_BODY_OFFSET);
+    // Escala y cuerpo circular adaptados al sprite externo o al fallback.
+    applyRunnerSpriteSize(this, this.texture.key);
 
     const keyboard = scene.input.keyboard;
     if (!keyboard) {
@@ -408,6 +405,7 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
     const profile = this.activeProfile;
     this.moveSpeed = profile.moveSpeed;
     this.setTexture(profile.textureKey);
+    applyRunnerSpriteSize(this, profile.textureKey);
 
     // Los efectos temporales pertenecen al runner que los activó.
     this.shieldUntil = 0;
