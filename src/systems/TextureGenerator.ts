@@ -873,6 +873,9 @@ export const SMOKE_PARTICLE_TEXTURE_KEY = 'smoke-particle';
 /** Partícula procedural cálida para llamas y chispas. */
 export const FLAME_PARTICLE_TEXTURE_KEY = 'flame-particle';
 
+/** Partícula procedural de polvo para los pies al correr. */
+export const DUST_PARTICLE_TEXTURE_KEY = 'dust-particle';
+
 const CHARACTER_SIZE = 48;
 const VEHICLE_WIDTH = 76;
 const VEHICLE_HEIGHT = 44;
@@ -1022,6 +1025,7 @@ export class TextureGenerator {
     TextureGenerator.generateMuzzleFlash(scene);
     TextureGenerator.generateSmokeParticle(scene);
     TextureGenerator.generateFlameParticle(scene);
+    TextureGenerator.generateDustParticle(scene);
   }
 
   // -------------------------------------------------------------------------
@@ -1846,7 +1850,7 @@ export class TextureGenerator {
         frames: Array.from({ length: CROWD_FRAMES_PER_ROW }, (_, frame) => ({
           key: crowdTextureKey(row, frame),
         })),
-        frameRate: 12,
+        frameRate: 9,
         repeat: -1,
       });
     }
@@ -1901,6 +1905,25 @@ export class TextureGenerator {
     }
 
     TextureGenerator.finish(g, key, 64, 64);
+  }
+
+  private static generateDustParticle(scene: Phaser.Scene): void {
+    const key = DUST_PARTICLE_TEXTURE_KEY;
+
+    if (scene.textures.exists(key)) {
+      return;
+    }
+
+    const g = TextureGenerator.begin(scene);
+
+    g.fillStyle(0xd8c7ab, 0.16);
+    g.fillCircle(16, 16, 15);
+    g.fillStyle(0xc4ad8a, 0.26);
+    g.fillCircle(16, 16, 11);
+    g.fillStyle(0xa8906f, 0.36);
+    g.fillCircle(16, 16, 7);
+
+    TextureGenerator.finish(g, key, 32, 32);
   }
 
   private static generateSmokeParticle(scene: Phaser.Scene): void {

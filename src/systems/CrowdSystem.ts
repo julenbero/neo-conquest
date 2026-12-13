@@ -3,11 +3,16 @@ import type { PlayerController } from './PlayerController';
 import type { VehicleSystem } from './VehicleSystem';
 import {
   CROWD_CIVILIAN_ROW_COUNT,
+  DUST_PARTICLE_TEXTURE_KEY,
   crowdAnimationKey,
   crowdTextureKey,
   getGridSpriteBounds,
 } from './TextureGenerator';
-import { PLAYER_FIRED_EVENT } from '../types/combat';
+import {
+  COMBAT_DAMAGE_EVENT,
+  PLAYER_FIRED_EVENT,
+  type CombatDamageEvent,
+} from '../types/combat';
 
 const MIN_SECONDARY_ENTITIES = 15;
 const MAX_SECONDARY_ENTITIES = 30;
@@ -17,8 +22,10 @@ const SHOT_PANIC_RADIUS = 430;
 const VEHICLE_PANIC_RADIUS = 240;
 const FIRE_PANIC_RADIUS = 190;
 const THREAT_SCAN_INTERVAL_MS = 150;
-const WANDERING_ACCELERATION = 90;
-const PANIC_ACCELERATION = 240;
+const WANDERING_ACCELERATION = 140;
+const PANIC_ACCELERATION = 650;
+const RECOVERING_ACCELERATION = 180;
+const PANIC_PHRASES = ['¡FUEGO!', '¡CORRAN!', '¡AYUDA!', '¡PELIGRO!'] as const;
 
 export interface CrowdFireEffectPoint {
   x: number;
@@ -37,26 +44,40 @@ export interface CrowdSystemOptions {
   ) => { x: number; y: number };
 }
 
-type CrowdState = 'wandering' | 'panicked';
+type CrowdState = 'wandering' | 'panicked' | 'recovering';
 
 interface CrowdEntity {
   sprite: Phaser.Physics.Arcade.Sprite;
   shadow: Phaser.GameObjects.Ellipse;
+  dust: Phaser.GameObjects.Particles.ParticleEmitter;
   velocity: Phaser.Math.Vector2;
   indicator: Phaser.GameObjects.Text;
   row: number;
   animationKey: string;
   targetHeight: number;
+  baseScale: number;
   baseSpeed: number;
-  panicMultiplier: number;
+  panicSpeed: number;
   direction: Phaser.Math.Vector2;
   state: CrowdState;
   changeDirectionAt: number;
   calmAt: number;
+  recoverStartedAt: number;
+  recoverUntil: number;
+  lastThreatAt: number;
   indicatorUntil: number;
   nextBounceAt: number;
   threatX: number | null;
   threatY: number | null;
+  escapeTargetX: number | null;
+  escapeTargetY: number | null;
+  escapeTargetUntil: number;
+  erraticAngle: number;
+  nextErraticAt: number;
+  hopStartedAt: number;
+  hopUntil: number;
+  hopHeight: number;
+  postureBlend: number;
 }
 
 interface CrowdThreat {
@@ -84,6 +105,9 @@ export class CrowdSystem {
   private lastShotAt = -Infinity;
   private lastShotX = 0;
   private lastShotY = 0;
+  private lastImpactAt = -Infinity;
+  private lastImpactX = 0;
+  private lastImpactY = 0;
   private nextThreatScanAt = 0;
   private destroyed = false;
 
@@ -91,6 +115,13 @@ export class CrowdSystem {
     this.lastShotX = this.player.x;
     this.lastShotY = this.player.y;
     this.lastShotAt = this.scene.time.now;
+    this.scanThreats(this.scene.time.now);
+  };
+
+  private readonly handleCombatDamage = (event: CombatDamageEvent): void => {
+    this.lastImpactX = event.x;
+    this.lastImpactY = event.y;
+    this.lastImpactAt = this.scene.time.now;
     this.scanThreats(this.scene.time.now);
   };
 
@@ -119,23 +150,45 @@ export class CrowdSystem {
     entity.nextBounceAt = now + 250;
 
     const building = buildingObject as unknown as Phaser.GameObjects.Rectangle;
-    let dx = sprite.x - building.x;
-    let dy = sprite.y - building.y;
+
+    // Desliza hacia el borde más cercano de la fachada en lugar de rebotar
+    // en línea recta contra el centro del edificio.
+    const expandedLeft = building.x - building.width / 2 - 26;
+    const expandedRight = building.x + building.width / 2 + 26;
+    const expandedTop = building.y - building.height / 2 - 26;
+    const expandedBottom = building.y + building.height / 2 + 26;
+    const edgeX = Phaser.Math.Clamp(sprite.x, expandedLeft, expandedRight);
+    const edgeY = Phaser.Math.Clamp(sprite.y, expandedTop, expandedBottom);
+    const onVerticalEdge =
+      Math.abs(edgeX - expandedLeft) < 0.001 ||
+      Math.abs(edgeX - expandedRight) < 0.001;
+    const tangentSign =
+      (entity.escapeTargetY ?? sprite.y) >= sprite.y ? 1 : -1;
+    const edgeTarget = {
+      x: onVerticalEdge ? edgeX : sprite.x + tangentSign * 72,
+      y: onVerticalEdge ? sprite.y + tangentSign * 72 : edgeY,
+    };
+    const snappedTarget = this.findOpenPosition
+      ? this.findOpenPosition(edgeTarget, 18)
+      : edgeTarget;
+    entity.escapeTargetX = snappedTarget.x;
+    entity.escapeTargetY = snappedTarget.y;
+    entity.escapeTargetUntil = now + 2500;
+
+    let dx = snappedTarget.x - sprite.x;
+    let dy = snappedTarget.y - sprite.y;
     const length = Math.hypot(dx, dy);
     if (length < 0.001) {
-      const angle = Phaser.Math.FloatBetween(0, Math.PI * 2);
-      dx = Math.cos(angle);
-      dy = Math.sin(angle);
+      dx = entity.direction.x;
+      dy = entity.direction.y;
     } else {
       dx /= length;
       dy /= length;
     }
-
-    // Rebota alejándose de la base del edificio, con un toque errático si
-    // está en pánico.
-    const angle = Math.atan2(dy, dx);
-    const jitter = entity.state === 'panicked' ? Phaser.Math.FloatBetween(-0.55, 0.55) : 0;
-    entity.direction.set(Math.cos(angle + jitter), Math.sin(angle + jitter));
+    const jitter =
+      entity.state === 'panicked' ? Phaser.Math.FloatBetween(-0.35, 0.35) : 0;
+    const angle = Math.atan2(dy, dx) + jitter;
+    entity.direction.set(Math.cos(angle), Math.sin(angle));
     entity.changeDirectionAt = now + Phaser.Math.Between(500, 950);
   };
 
@@ -156,6 +209,7 @@ export class CrowdSystem {
     );
 
     scene.events.on(PLAYER_FIRED_EVENT, this.handlePlayerFired);
+    scene.events.on(COMBAT_DAMAGE_EVENT, this.handleCombatDamage);
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.destroy());
   }
 
@@ -171,11 +225,26 @@ export class CrowdSystem {
 
   /** Sincroniza el orden 2.5D tras el paso físico de Phaser. */
   syncDepths(): void {
+    const now = this.scene.time.now;
     for (const entity of this.entities) {
-      entity.sprite.setDepth(entity.sprite.y);
-      entity.shadow.setPosition(entity.sprite.x, entity.sprite.y + 2);
-      entity.shadow.setDepth(entity.sprite.y - 0.05);
-      entity.indicator.setDepth(entity.sprite.y + 5);
+      const groundX = entity.sprite.x;
+      const groundY = entity.sprite.y;
+      let hopOffset = 0;
+      if (now < entity.hopUntil && entity.hopUntil > entity.hopStartedAt) {
+        const progress = Phaser.Math.Clamp(
+          (now - entity.hopStartedAt) / (entity.hopUntil - entity.hopStartedAt),
+          0,
+          1,
+        );
+        hopOffset = Math.sin(progress * Math.PI) * entity.hopHeight;
+      }
+      entity.sprite.setPosition(groundX, groundY - hopOffset);
+      entity.sprite.setDepth(groundY);
+      entity.shadow.setPosition(groundX, groundY + 2);
+      entity.shadow.setDepth(groundY - 0.05);
+      entity.indicator.setDepth(groundY + 5);
+      entity.dust.setPosition(groundX, groundY + 2);
+      entity.dust.setDepth(groundY - 0.02);
     }
   }
 
@@ -194,13 +263,17 @@ export class CrowdSystem {
       const sprite = entity.sprite;
 
       if (entity.state === 'panicked' && time >= entity.calmAt) {
-        entity.state = 'wandering';
+        entity.state = 'recovering';
+        entity.recoverStartedAt = time;
+        entity.recoverUntil = time + Phaser.Math.Between(6000, 8000);
         entity.indicator.setVisible(false);
+      } else if (entity.state === 'recovering' && time >= entity.recoverUntil) {
+        entity.state = 'wandering';
+        entity.escapeTargetX = null;
+        entity.escapeTargetY = null;
       }
 
-      if (time >= entity.changeDirectionAt) {
-        this.changeDirection(entity, time);
-      }
+      this.updateSteering(entity, time);
 
       // Rebote en los límites del mapa.
       if (sprite.x <= MIN_WORLD_COORD) entity.direction.x = Math.abs(entity.direction.x);
@@ -213,13 +286,30 @@ export class CrowdSystem {
       }
       entity.direction.normalize();
 
-      const targetSpeed =
-        entity.baseSpeed *
-        (entity.state === 'panicked' ? entity.panicMultiplier : 1);
+      let targetSpeed: number;
+      if (entity.state === 'panicked') {
+        targetSpeed = entity.panicSpeed;
+      } else if (entity.state === 'recovering') {
+        const duration = Math.max(1, entity.recoverUntil - entity.recoverStartedAt);
+        const progress = Phaser.Math.Clamp(
+          (time - entity.recoverStartedAt) / duration,
+          0,
+          1,
+        );
+        const smooth = progress * progress * (3 - 2 * progress);
+        targetSpeed = Phaser.Math.Linear(entity.panicSpeed, entity.baseSpeed, smooth);
+      } else {
+        targetSpeed = entity.baseSpeed;
+      }
+
       const desiredVelocityX = entity.direction.x * targetSpeed;
       const desiredVelocityY = entity.direction.y * targetSpeed;
       const acceleration =
-        entity.state === 'panicked' ? PANIC_ACCELERATION : WANDERING_ACCELERATION;
+        entity.state === 'panicked'
+          ? PANIC_ACCELERATION
+          : entity.state === 'recovering'
+            ? RECOVERING_ACCELERATION
+            : WANDERING_ACCELERATION;
       const maxVelocityDelta = acceleration * Math.min(delta / 1000, 0.05);
       let deltaVelocityX = desiredVelocityX - entity.velocity.x;
       let deltaVelocityY = desiredVelocityY - entity.velocity.y;
@@ -234,14 +324,30 @@ export class CrowdSystem {
 
       sprite.setVelocity(entity.velocity.x, entity.velocity.y);
       sprite.setRotation(0);
+      const bodyVelocityX = (sprite.body as Phaser.Physics.Arcade.Body | null)?.velocity.x ?? entity.velocity.x;
       sprite.setFlipX(
-        entity.velocity.lengthSq() > 9
-          ? entity.velocity.x < 0
-          : entity.direction.x < 0,
+        Math.abs(bodyVelocityX) > 2 ? bodyVelocityX < 0 : entity.direction.x < 0,
       );
       sprite.setDepth(sprite.y);
       entity.shadow.setPosition(sprite.x, sprite.y + 2);
       entity.shadow.setDepth(sprite.y - 0.05);
+      entity.dust.setPosition(sprite.x, sprite.y + 2);
+      entity.dust.setDepth(sprite.y - 0.02);
+      entity.dust.emitting =
+        entity.state === 'panicked' && entity.velocity.length() > 150;
+
+      // Postura de sprint: leve compresión vertical sin rotar el sprite.
+      const postureTarget = entity.state === 'panicked' ? 1 : 0;
+      const postureStep = Math.min(delta / 280, 0.2);
+      entity.postureBlend += Phaser.Math.Clamp(
+        postureTarget - entity.postureBlend,
+        -postureStep,
+        postureStep,
+      );
+      sprite.setScale(
+        entity.baseScale * (1 + 0.04 * entity.postureBlend),
+        entity.baseScale * (1 - 0.07 * entity.postureBlend),
+      );
 
       entity.indicator
         .setPosition(sprite.x, sprite.y - entity.targetHeight - 10)
@@ -250,13 +356,12 @@ export class CrowdSystem {
           entity.state === 'panicked' && time < entity.indicatorUntil,
         );
 
-      const strideLength =
-        entity.targetHeight * (entity.row < CROWD_CIVILIAN_ROW_COUNT ? 1.25 : 2);
-      sprite.anims.timeScale = Phaser.Math.Clamp(
-        entity.velocity.length() / (strideLength * 1.2),
-        0.35,
-        2,
-      );
+      const currentSpeed = entity.velocity.length();
+      if (entity.state === 'panicked') {
+        sprite.anims.timeScale = Phaser.Math.Clamp(1.55 + currentSpeed / 900, 1.6, 2);
+      } else {
+        sprite.anims.timeScale = Phaser.Math.Clamp(currentSpeed / 36, 0.9, 1.05);
+      }
     }
   }
 
@@ -268,8 +373,10 @@ export class CrowdSystem {
     this.destroyed = true;
 
     this.scene.events.off(PLAYER_FIRED_EVENT, this.handlePlayerFired);
+    this.scene.events.off(COMBAT_DAMAGE_EVENT, this.handleCombatDamage);
     for (const entity of this.entities) {
       entity.indicator.destroy();
+      entity.dust.destroy();
       entity.shadow.destroy();
       entity.sprite.destroy();
     }
@@ -304,11 +411,12 @@ export class CrowdSystem {
 
       const body = sprite.body as Phaser.Physics.Arcade.Body;
       body.setAllowGravity(false);
-      body.setMaxVelocity(320, 320);
+      body.setMaxVelocity(340, 340);
+      sprite.setBounce(0.1);
 
-      this.applyCrowdSpriteSize(sprite, key, targetHeight);
+      const baseScale = this.applyCrowdSpriteSize(sprite, key, targetHeight);
       sprite.play(animationKey, true);
-      sprite.anims.timeScale = 0.35;
+      sprite.anims.timeScale = 0.9;
 
       const shadowWidth =
         targetHeight * (row < CROWD_CIVILIAN_ROW_COUNT ? 1.05 : 2.1);
@@ -322,6 +430,22 @@ export class CrowdSystem {
           0.28,
         )
         .setDepth(position.y - 0.05);
+
+      const dust = this.scene.add
+        .particles(position.x, position.y + 2, DUST_PARTICLE_TEXTURE_KEY, {
+          speed: { min: 4, max: 18 },
+          angle: { min: 250, max: 290 },
+          lifespan: { min: 350, max: 800 },
+          quantity: 1,
+          frequency: 110,
+          scale: { start: 0.35, end: 0.9 },
+          alpha: { start: 0.32, end: 0 },
+          tint: [0xcbb59a, 0xa08b6d, 0xe2d2b8],
+          blendMode: Phaser.BlendModes.NORMAL,
+          maxAliveParticles: 6,
+          emitting: false,
+        })
+        .setDepth(position.y - 0.02);
 
       const indicator = this.scene.add
         .text(position.x, position.y - targetHeight - 10, '!', {
@@ -346,28 +470,46 @@ export class CrowdSystem {
 
       const baseSpeed =
         row < CROWD_CIVILIAN_ROW_COUNT
-          ? Phaser.Math.FloatBetween(24, 34)
-          : Phaser.Math.FloatBetween(34, 48);
+          ? Phaser.Math.FloatBetween(30, 42)
+          : Phaser.Math.FloatBetween(40, 56);
+      const panicSpeed =
+        row < CROWD_CIVILIAN_ROW_COUNT
+          ? Phaser.Math.FloatBetween(185, 245)
+          : Phaser.Math.FloatBetween(260, 320);
 
       const entity: CrowdEntity = {
         sprite,
         shadow,
+        dust,
         velocity: direction.clone().scale(baseSpeed * 0.4),
         indicator,
         row,
         animationKey,
         targetHeight,
+        baseScale,
         baseSpeed,
-        panicMultiplier: Phaser.Math.FloatBetween(2.8, 3.2),
+        panicSpeed,
         direction,
         state: 'wandering',
         changeDirectionAt:
           this.scene.time.now + Phaser.Math.Between(1400, 3800),
         calmAt: 0,
+        recoverStartedAt: 0,
+        recoverUntil: 0,
+        lastThreatAt: 0,
         indicatorUntil: 0,
         nextBounceAt: 0,
         threatX: null,
         threatY: null,
+        escapeTargetX: null,
+        escapeTargetY: null,
+        escapeTargetUntil: 0,
+        erraticAngle: 0,
+        nextErraticAt: 0,
+        hopStartedAt: 0,
+        hopUntil: 0,
+        hopHeight: 0,
+        postureBlend: 0,
       };
       sprite.setData('crowdEntity', entity);
       this.entities.push(entity);
@@ -414,7 +556,7 @@ export class CrowdSystem {
     sprite: Phaser.Physics.Arcade.Sprite,
     textureKey: string,
     targetHeight: number,
-  ): void {
+  ): number {
     const frame = this.scene.textures.get(textureKey).get();
     const bounds = getGridSpriteBounds(textureKey);
     const sourceWidth = bounds?.width ?? frame.width;
@@ -429,7 +571,7 @@ export class CrowdSystem {
 
     const body = sprite.body as Phaser.Physics.Arcade.Body | null;
     if (!body) {
-      return;
+      return scale;
     }
     body.updateBounds();
     const bodySourceWidth = sourceWidth * 0.52;
@@ -439,6 +581,7 @@ export class CrowdSystem {
       frame.width * originX - bodySourceWidth / 2,
       frame.height * originY - bodySourceHeight,
     );
+    return scale;
   }
 
   private scanThreats(now: number): void {
@@ -449,6 +592,14 @@ export class CrowdSystem {
         x: this.lastShotX,
         y: this.lastShotY,
         radius: SHOT_PANIC_RADIUS,
+      });
+    }
+
+    if (now - this.lastImpactAt < 1800) {
+      threats.push({
+        x: this.lastImpactX,
+        y: this.lastImpactY,
+        radius: 320,
       });
     }
 
@@ -494,11 +645,24 @@ export class CrowdSystem {
         continue;
       }
 
+      const wasPanicked = entity.state === 'panicked';
       entity.state = 'panicked';
+      entity.lastThreatAt = now;
       entity.calmAt = now + Phaser.Math.Between(2200, 4200);
-      entity.indicatorUntil = now + 1200;
+      if (!wasPanicked) {
+        this.showPanicIndicator(entity, now);
+      } else {
+        entity.indicatorUntil = Math.max(entity.indicatorUntil, now + 700);
+      }
       entity.threatX = nearest.x;
       entity.threatY = nearest.y;
+      if (
+        entity.escapeTargetX === null ||
+        entity.escapeTargetY === null ||
+        now >= entity.escapeTargetUntil
+      ) {
+        this.chooseEscapeTarget(entity, nearest.x, nearest.y, now);
+      }
 
       let dx = entity.sprite.x - nearest.x;
       let dy = entity.sprite.y - nearest.y;
@@ -519,33 +683,127 @@ export class CrowdSystem {
     }
   }
 
-  private changeDirection(entity: CrowdEntity, now: number): void {
-    if (entity.state === 'panicked') {
-      if (entity.threatX !== null && entity.threatY !== null) {
-        let dx = entity.sprite.x - entity.threatX;
-        let dy = entity.sprite.y - entity.threatY;
-        const length = Math.hypot(dx, dy);
-        if (length < 0.001) {
-          const angle = Phaser.Math.FloatBetween(0, Math.PI * 2);
-          dx = Math.cos(angle);
-          dy = Math.sin(angle);
-        } else {
-          dx /= length;
-          dy /= length;
-        }
-        const jitter = Phaser.Math.FloatBetween(-0.7, 0.7);
-        const cos = Math.cos(jitter);
-        const sin = Math.sin(jitter);
-        entity.direction.set(dx * cos - dy * sin, dx * sin + dy * sin);
-      } else {
-        entity.direction.rotate(Phaser.Math.FloatBetween(-0.9, 0.9));
+  private showPanicIndicator(entity: CrowdEntity, now: number): void {
+    const usePhrase = Math.random() < 0.05;
+    const phrase = usePhrase
+      ? PANIC_PHRASES[Phaser.Math.Between(0, PANIC_PHRASES.length - 1)]!
+      : '!';
+    entity.indicator
+      .setText(phrase)
+      .setFontSize(phrase === '!' ? 16 : 11)
+      .setColor(phrase === '!' ? '#facc15' : '#ef4444');
+    entity.indicatorUntil = now + (phrase === '!' ? 1200 : 1700);
+  }
+
+  private chooseEscapeTarget(
+    entity: CrowdEntity,
+    threatX: number,
+    threatY: number,
+    now: number,
+  ): void {
+    const sprite = entity.sprite;
+    let awayX = sprite.x - threatX;
+    let awayY = sprite.y - threatY;
+    const awayLength = Math.hypot(awayX, awayY);
+    if (awayLength < 0.001) {
+      const angle = Phaser.Math.FloatBetween(0, Math.PI * 2);
+      awayX = Math.cos(angle);
+      awayY = Math.sin(angle);
+    } else {
+      awayX /= awayLength;
+      awayY /= awayLength;
+    }
+
+    const awayAngle = Math.atan2(awayY, awayX);
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const angle = awayAngle + Phaser.Math.FloatBetween(-0.75, 0.75);
+      const distance = Phaser.Math.FloatBetween(320, 620);
+      const preferred = {
+        x: sprite.x + Math.cos(angle) * distance,
+        y: sprite.y + Math.sin(angle) * distance,
+      };
+      const candidate = this.findOpenPosition
+        ? this.findOpenPosition(preferred, 26)
+        : preferred;
+      if (
+        Phaser.Math.Distance.Between(
+          candidate.x,
+          candidate.y,
+          sprite.x,
+          sprite.y,
+        ) > 210
+      ) {
+        entity.escapeTargetX = candidate.x;
+        entity.escapeTargetY = candidate.y;
+        entity.escapeTargetUntil = now + Phaser.Math.Between(2800, 4200);
+        return;
       }
-      entity.changeDirectionAt = now + Phaser.Math.Between(350, 800);
+    }
+
+    const fallback = this.findOpenPosition
+      ? this.findOpenPosition(
+          { x: sprite.x + awayX * 420, y: sprite.y + awayY * 420 },
+          26,
+        )
+      : { x: sprite.x + awayX * 420, y: sprite.y + awayY * 420 };
+    entity.escapeTargetX = fallback.x;
+    entity.escapeTargetY = fallback.y;
+    entity.escapeTargetUntil = now + 3000;
+  }
+
+  private updateSteering(entity: CrowdEntity, now: number): void {
+    const sprite = entity.sprite;
+
+    if (entity.state === 'panicked' || entity.state === 'recovering') {
+      const hasTarget = entity.escapeTargetX !== null && entity.escapeTargetY !== null;
+      const reached =
+        hasTarget &&
+        Phaser.Math.Distance.Between(
+          sprite.x,
+          sprite.y,
+          entity.escapeTargetX!,
+          entity.escapeTargetY!,
+        ) < 52;
+      if (!hasTarget || reached || now >= entity.escapeTargetUntil) {
+        const threatX = entity.threatX ?? sprite.x - entity.direction.x * 300;
+        const threatY = entity.threatY ?? sprite.y - entity.direction.y * 300;
+        this.chooseEscapeTarget(entity, threatX, threatY, now);
+      }
+
+      if (now >= entity.nextErraticAt) {
+        const isAnimal = entity.row >= CROWD_CIVILIAN_ROW_COUNT;
+        entity.erraticAngle = Phaser.Math.FloatBetween(
+          isAnimal ? -0.85 : -0.45,
+          isAnimal ? 0.85 : 0.45,
+        );
+        entity.nextErraticAt = now + Phaser.Math.Between(300, 700);
+        if (isAnimal && Math.random() < 0.3) {
+          entity.hopStartedAt = now;
+          entity.hopUntil = now + 380;
+          entity.hopHeight = Phaser.Math.FloatBetween(6, 12);
+        }
+      }
+
+      let dx = entity.escapeTargetX! - sprite.x;
+      let dy = entity.escapeTargetY! - sprite.y;
+      const length = Math.hypot(dx, dy);
+      if (length < 0.001) {
+        dx = entity.direction.x;
+        dy = entity.direction.y;
+      } else {
+        dx /= length;
+        dy /= length;
+      }
+      const cos = Math.cos(entity.erraticAngle);
+      const sin = Math.sin(entity.erraticAngle);
+      entity.direction.set(dx * cos - dy * sin, dx * sin + dy * cos);
       return;
     }
 
-    const angle = Phaser.Math.FloatBetween(0, Math.PI * 2);
-    entity.direction.set(Math.cos(angle), Math.sin(angle));
-    entity.changeDirectionAt = now + Phaser.Math.Between(1400, 3800);
+    if (now >= entity.changeDirectionAt) {
+      const angle = Phaser.Math.FloatBetween(0, Math.PI * 2);
+      entity.direction.set(Math.cos(angle), Math.sin(angle));
+      entity.changeDirectionAt = now + Phaser.Math.Between(1400, 3800);
+    }
   }
 }
