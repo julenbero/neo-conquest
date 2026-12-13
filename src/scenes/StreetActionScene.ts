@@ -423,8 +423,8 @@ export class StreetActionScene extends Phaser.Scene {
     this.buildings = this.physics.add.staticGroup();
     this.createCityBlocks();
 
-    // Jugador en una posición despejada cercana a la intersección inicial.
-    const playerSpawn = this.findOpenWorldPosition({ x: 450, y: 450 });
+    // Jugador en una posición aleatoria despejada de cada distrito.
+    const playerSpawn = this.findRandomOpenPosition({ margin: 34 });
     this.player = new PlayerController(this, playerSpawn.x, playerSpawn.y);
     this.registerRunnerKeys();
     this.registerAbilityKeys();
@@ -438,11 +438,8 @@ export class StreetActionScene extends Phaser.Scene {
     // Recupera HP/escudo/munición de la incursión anterior, si la hay.
     this.applySquadSnapshot();
 
-    // Vehículo estacionado en la calle, a 50px del jugador.
-    const vehicleSpawn = this.findOpenWorldPosition(
-      { x: playerSpawn.x - 50, y: playerSpawn.y },
-      40,
-    );
+    // Vehículo estacionado en una posición aleatoria junto al jugador.
+    const vehicleSpawn = this.findRandomVehicleSpawn(playerSpawn);
     this.vehicleSystem = new VehicleSystem(
       this,
       this.player,
@@ -460,7 +457,11 @@ export class StreetActionScene extends Phaser.Scene {
     );
 
     // Vehículo aparcado acorde a la personalidad del distrito.
-    const parkedPoliceSpawn = this.findOpenWorldPosition({ x: 400, y: 800 }, 40);
+    const parkedPoliceSpawn = this.findRandomOpenPosition({
+      margin: 45,
+      avoidPlayerDistance: 170,
+      avoid: [{ x: vehicleSpawn.x, y: vehicleSpawn.y, minDistance: 120 }],
+    });
     const parkedPolice = VehicleSystem.createParked(
       this,
       parkedPoliceSpawn.x,
@@ -470,7 +471,14 @@ export class StreetActionScene extends Phaser.Scene {
     this.physics.add.collider(this.player, parkedPolice);
     this.physics.add.collider(this.vehicleSystem.sprite, parkedPolice);
 
-    const parkedSedanSpawn = this.findOpenWorldPosition({ x: 800, y: 800 }, 40);
+    const parkedSedanSpawn = this.findRandomOpenPosition({
+      margin: 45,
+      avoidPlayerDistance: 170,
+      avoid: [
+        { x: vehicleSpawn.x, y: vehicleSpawn.y, minDistance: 120 },
+        { x: parkedPoliceSpawn.x, y: parkedPoliceSpawn.y, minDistance: 160 },
+      ],
+    });
     const parkedSedan = VehicleSystem.createParked(
       this,
       parkedSedanSpawn.x,
@@ -1295,6 +1303,94 @@ export class StreetActionScene extends Phaser.Scene {
       Math.round(start.x / BLOCK_PITCH) * BLOCK_PITCH,
       Math.round(start.y / BLOCK_PITCH) * BLOCK_PITCH,
     );
+  }
+
+  /**
+   * Busca una posición abierta aleatoria en el distrito, rechazando las que
+   * queden demasiado cerca del jugador o de los puntos a evitar indicados.
+   */
+  private findRandomOpenPosition(
+    options: {
+      margin?: number;
+      avoidPlayerDistance?: number;
+      avoid?: ReadonlyArray<{ x: number; y: number; minDistance: number }>;
+    } = {},
+  ): { x: number; y: number } {
+    const margin = options.margin ?? 34;
+    const avoidPlayerDistance = options.avoidPlayerDistance ?? 0;
+    let fallback = this.findOpenWorldPosition({ x: 450, y: 450 }, margin);
+
+    for (let attempt = 0; attempt < 24; attempt += 1) {
+      const preferred = {
+        x: Phaser.Math.Between(120, WORLD_WIDTH - 120),
+        y: Phaser.Math.Between(120, WORLD_HEIGHT - 120),
+      };
+      const candidate = this.findOpenWorldPosition(preferred, margin);
+      fallback = candidate;
+
+      const player = this.player as PlayerController | undefined;
+      if (
+        player &&
+        avoidPlayerDistance > 0 &&
+        Phaser.Math.Distance.Between(
+          candidate.x,
+          candidate.y,
+          player.x,
+          player.y,
+        ) < avoidPlayerDistance
+      ) {
+        continue;
+      }
+      if (
+        options.avoid?.some(
+          (point) =>
+            Phaser.Math.Distance.Between(
+              candidate.x,
+              candidate.y,
+              point.x,
+              point.y,
+            ) < point.minDistance,
+        )
+      ) {
+        continue;
+      }
+      return candidate;
+    }
+
+    return fallback;
+  }
+
+  /** Posición aleatoria y despejada alrededor del punto de aparición del jugador. */
+  private findRandomVehicleSpawn(playerSpawn: {
+    x: number;
+    y: number;
+  }): { x: number; y: number } {
+    let fallback = this.findOpenWorldPosition(playerSpawn, 45);
+
+    for (let attempt = 0; attempt < 16; attempt += 1) {
+      const angle = Math.random() * Math.PI * 2;
+      const distance = Phaser.Math.Between(55, 90);
+      const candidate = this.findOpenWorldPosition(
+        {
+          x: playerSpawn.x + Math.cos(angle) * distance,
+          y: playerSpawn.y + Math.sin(angle) * distance,
+        },
+        45,
+      );
+      fallback = candidate;
+      if (
+        Phaser.Math.Distance.Between(
+          candidate.x,
+          candidate.y,
+          playerSpawn.x,
+          playerSpawn.y,
+        ) >= 38
+      ) {
+        return candidate;
+      }
+    }
+
+    return fallback;
   }
 
   /**
