@@ -41,6 +41,9 @@ export interface WeaponState {
 /** Evento de escena que solicita un número flotante de daño. */
 export const COMBAT_DAMAGE_EVENT = 'combat:damage';
 
+/** Evento de escena emitido cada vez que el jugador dispara. */
+export const PLAYER_FIRED_EVENT = 'combat:player-fired';
+
 /** Datos de un impacto para el feedback visual de daño. */
 export interface CombatDamageEvent {
   x: number;

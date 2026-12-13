@@ -20,6 +20,7 @@ import {
 } from '../types/strategy';
 import {
   COMBAT_DAMAGE_EVENT,
+  PLAYER_FIRED_EVENT,
   type CombatDamageEvent,
 } from '../types/combat';
 
@@ -419,6 +420,12 @@ export class StreetActionScene extends Phaser.Scene {
     };
     this.events.on(COMBAT_DAMAGE_EVENT, handleDamage);
 
+    // Pose breve de disparo cada vez que el arma lanza un proyectil.
+    const handlePlayerFired = (): void => {
+      this.player.playPose('fire');
+    };
+    this.events.on(PLAYER_FIRED_EVENT, handlePlayerFired);
+
     // Tras la física del frame, ajusta el Y-sorting con la posición final.
     const syncDepths = (): void => {
       this.player.setDepth(this.player.y);
@@ -430,6 +437,7 @@ export class StreetActionScene extends Phaser.Scene {
     // El HUD es DOM y el escuadrón persiste: se guarda y se limpia al salir.
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.events.off(COMBAT_DAMAGE_EVENT, handleDamage);
+      this.events.off(PLAYER_FIRED_EVENT, handlePlayerFired);
       this.events.off(Phaser.Scenes.Events.POST_UPDATE, syncDepths);
       this.saveSquadSnapshot();
       this.hud.destroy();
@@ -671,6 +679,8 @@ export class StreetActionScene extends Phaser.Scene {
   /** Aplica el efecto mecánico y visual de la habilidad del runner. */
   private activateAbility(profile: RunnerProfile): void {
     const now = this.time.now;
+
+    this.player.playPose('skill');
 
     switch (profile.role) {
       case 'tank': {

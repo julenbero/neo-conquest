@@ -76,47 +76,111 @@ export const ENEMY_GRID_REGIONS: Readonly<Record<string, SpriteRegion>> = {
   [ENEMY_TEXTURES[1]]: { x: 1894, y: 1204, width: 426, height: 264 },
 };
 
+/** Poses extraídas de cada fila de `runner_grid.png`. */
+export interface RunnerPoseLayout {
+  idle: SpriteRegion;
+  run: readonly SpriteRegion[];
+  fire: SpriteRegion;
+  hit: SpriteRegion;
+  skill: SpriteRegion;
+}
+
 /**
- * Regiones de `runner_grid.png` (2688x1512) que se extraen como texturas
- * individuales. Cada fila es un runner (Rex, Val, Kai y Chip) y las columnas
- * son sus poses: la primera es la pose base y la segunda la variante en
- * movimiento. Ajusta aquí las coordenadas si cambia la ilustración.
+ * Celdas de `runner_grid.png` (2688x1512) por runner. Cada fila es un runner
+ * (Rex, Val, Kai y Chip) y cada entrada es una pose: reposo, fotogramas de
+ * carrera, disparo, impacto y habilidad/dash. Ajusta estas coordenadas o
+ * intercambia columnas si cambia la ilustración.
  */
-export const RUNNER_GRID_REGIONS: Readonly<Record<string, SpriteRegion>> = {
-  [RUNNER_TEXTURE_KEYS.rex]: { x: 94, y: 134, width: 252, height: 260 },
-  [runnerMoveTextureKey(RUNNER_TEXTURE_KEYS.rex)]: {
-    x: 362,
-    y: 134,
-    width: 250,
-    height: 260,
+export const RUNNER_GRID_LAYOUT: Readonly<Record<string, RunnerPoseLayout>> = {
+  [RUNNER_TEXTURE_KEYS.rex]: {
+    idle: { x: 94, y: 134, width: 252, height: 260 },
+    run: [
+      { x: 362, y: 134, width: 250, height: 260 },
+      { x: 616, y: 134, width: 232, height: 260 },
+      { x: 876, y: 136, width: 222, height: 258 },
+    ],
+    fire: { x: 1332, y: 134, width: 224, height: 260 },
+    hit: { x: 2418, y: 150, width: 192, height: 244 },
+    skill: { x: 2142, y: 134, width: 290, height: 260 },
   },
-  [RUNNER_TEXTURE_KEYS.val]: { x: 122, y: 512, width: 156, height: 256 },
-  [runnerMoveTextureKey(RUNNER_TEXTURE_KEYS.val)]: {
-    x: 374,
-    y: 512,
-    width: 162,
-    height: 256,
+  [RUNNER_TEXTURE_KEYS.val]: {
+    idle: { x: 122, y: 512, width: 156, height: 256 },
+    run: [
+      { x: 374, y: 512, width: 162, height: 256 },
+      { x: 620, y: 514, width: 192, height: 254 },
+      { x: 882, y: 512, width: 170, height: 256 },
+    ],
+    fire: { x: 1382, y: 514, width: 170, height: 254 },
+    hit: { x: 2400, y: 536, width: 214, height: 230 },
+    skill: { x: 2164, y: 514, width: 206, height: 254 },
   },
-  [RUNNER_TEXTURE_KEYS.kai]: { x: 118, y: 882, width: 180, height: 260 },
-  [runnerMoveTextureKey(RUNNER_TEXTURE_KEYS.kai)]: {
-    x: 370,
-    y: 884,
-    width: 192,
-    height: 258,
+  [RUNNER_TEXTURE_KEYS.kai]: {
+    idle: { x: 118, y: 882, width: 180, height: 260 },
+    run: [
+      { x: 370, y: 884, width: 192, height: 258 },
+      { x: 618, y: 888, width: 208, height: 254 },
+      { x: 882, y: 884, width: 182, height: 258 },
+    ],
+    fire: { x: 1364, y: 886, width: 184, height: 256 },
+    hit: { x: 2414, y: 900, width: 186, height: 240 },
+    skill: { x: 2158, y: 884, width: 248, height: 258 },
   },
-  [RUNNER_TEXTURE_KEYS.chip]: { x: 92, y: 1274, width: 200, height: 162 },
-  [runnerMoveTextureKey(RUNNER_TEXTURE_KEYS.chip)]: {
-    x: 342,
-    y: 1264,
-    width: 206,
-    height: 172,
+  [RUNNER_TEXTURE_KEYS.chip]: {
+    idle: { x: 92, y: 1274, width: 200, height: 162 },
+    run: [
+      { x: 342, y: 1264, width: 206, height: 172 },
+      { x: 600, y: 1258, width: 208, height: 178 },
+      { x: 848, y: 1264, width: 218, height: 164 },
+    ],
+    fire: { x: 1370, y: 1266, width: 216, height: 164 },
+    hit: { x: 2362, y: 1264, width: 254, height: 164 },
+    skill: { x: 2132, y: 1248, width: 222, height: 184 },
   },
 };
 
-/** Clave de la variante en movimiento de un runner, si se extrajo. */
-export function runnerMoveTextureKey(baseKey: string): string {
-  return `${baseKey}_move`;
+/** Clave de un fotograma del ciclo de carrera de un runner. */
+export function runnerRunTextureKey(baseKey: string, frame: number): string {
+  return `${baseKey}_run${frame + 1}`;
 }
+
+/** Clave de la pose de disparo de un runner. */
+export function runnerFireTextureKey(baseKey: string): string {
+  return `${baseKey}_fire`;
+}
+
+/** Clave de la pose de impacto/retroceso de un runner. */
+export function runnerHitTextureKey(baseKey: string): string {
+  return `${baseKey}_hit`;
+}
+
+/** Clave de la pose de habilidad/dash de un runner. */
+export function runnerSkillTextureKey(baseKey: string): string {
+  return `${baseKey}_skill`;
+}
+
+/** Aplana la configuración por runner a un mapa clave -> región. */
+function buildRunnerGridRegions(): Record<string, SpriteRegion> {
+  const regions: Record<string, SpriteRegion> = {};
+
+  for (const [baseKey, poses] of Object.entries(RUNNER_GRID_LAYOUT)) {
+    regions[baseKey] = poses.idle;
+    poses.run.forEach((region, index) => {
+      regions[runnerRunTextureKey(baseKey, index)] = region;
+    });
+    regions[runnerFireTextureKey(baseKey)] = poses.fire;
+    regions[runnerHitTextureKey(baseKey)] = poses.hit;
+    regions[runnerSkillTextureKey(baseKey)] = poses.skill;
+  }
+
+  return regions;
+}
+
+/**
+ * Regiones individuales que consume el extractor de la rejilla. Cada pose se
+ * registra como textura propia; nunca se usa la hoja multi-pose como sprite.
+ */
+export const RUNNER_GRID_REGIONS: Readonly<Record<string, SpriteRegion>> =
+  buildRunnerGridRegions();
 
 /**
  * Regiones de `vehicle_grid.png` (2688x1512) que se extraen como texturas

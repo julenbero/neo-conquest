@@ -2,7 +2,11 @@ import Phaser from 'phaser';
 import type { PlayerController } from './PlayerController';
 import squadData from '../data/squad.json';
 import { MUZZLE_FLASH_TEXTURE_KEY } from './TextureGenerator';
-import type { WeaponConfig, WeaponState } from '../types/combat';
+import {
+  PLAYER_FIRED_EVENT,
+  type WeaponConfig,
+  type WeaponState,
+} from '../types/combat';
 
 const BULLET_TEXTURE_KEY = 'bullet-neon';
 const BULLET_WIDTH = 10;
@@ -387,6 +391,7 @@ export class WeaponSystem {
 
     this.weaponState.lastShotAt = now;
     this.weaponState.ammo -= 1;
+    this.scene.events.emit(PLAYER_FIRED_EVENT);
 
     if (this.weaponState.ammo <= 0) {
       this.startReload(now);

@@ -1,7 +1,12 @@
 import Phaser from 'phaser';
 import squadData from '../data/squad.json';
 import { applyRunnerSpriteSize } from './TextureSizing';
-import { runnerMoveTextureKey } from './TextureGenerator';
+import {
+  runnerFireTextureKey,
+  runnerHitTextureKey,
+  runnerRunTextureKey,
+  runnerSkillTextureKey,
+} from './TextureGenerator';
 
 /** Valores de reserva si squad.json no contiene datos válidos. */
 const DEFAULT_MAX_HP = 100;
@@ -25,6 +30,22 @@ const SPRINT_SPEED_MULTIPLIER = 1.75;
 
 /** El escudo de Rex reduce el daño recibido un 80%. */
 const REX_SHIELD_DAMAGE_MULTIPLIER = 0.2;
+
+/** Velocidad mínima (px/s) para considerar que el runner avanza. */
+const RUN_ANIMATION_MIN_SPEED = 20;
+
+/** Distancia recorrida (px) entre fotogramas del ciclo de carrera. */
+const RUN_ANIMATION_STEP = 26;
+
+/** Duración por defecto de cada pose temporal en milisegundos. */
+const POSE_DURATION_MS = {
+  fire: 150,
+  hit: 200,
+  skill: 350,
+} as const;
+
+/** Pose temporal que se superpone al ciclo de carrera. */
+export type RunnerPose = keyof typeof POSE_DURATION_MS;
 
 /** Valores de reserva si squad.json no define una habilidad válida. */
 const DEFAULT_ABILITY: RunnerAbility = {
@@ -206,6 +227,9 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
   private sprintUntil = 0;
   private currentAimAngle = 0;
   private currentTextureKey: string;
+  private runDistance = 0;
+  private poseUntil = 0;
+  private activePose: RunnerPose | null = null;
 
   constructor(scene: Phaser.Scene, x: number, y: number) {
     super(scene, x, y, loadRunnerProfiles()[0]!.textureKey);
@@ -419,8 +443,9 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
     this.moveSpeed = profile.moveSpeed;
     this.setTexture(profile.textureKey);
     this.currentTextureKey = profile.textureKey;
+    this.runDistance = 0;
+    this.activePose = null;
     applyRunnerSpriteSize(this, profile.textureKey);
-    this.updateMoveTexture();
 
     // Los efectos temporales pertenecen al runner que los activó.
     this.shieldUntil = 0;
@@ -435,6 +460,7 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
 
     if (!enabled) {
       this.setVelocity(0, 0);
+      this.activePose = null;
     }
   }
 
@@ -461,6 +487,8 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
     if (hpDamage > 0) {
       state.hp = Math.max(0, state.hp - hpDamage);
     }
+
+    this.playPose('hit');
   }
 
   update(delta: number): void {
@@ -472,30 +500,89 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
     }
 
     this.updateMovement();
-    this.updateMoveTexture();
+    this.updatePose(delta);
     this.updateRotation(delta);
   }
 
   /**
-   * Alterna entre la pose base y la variante en movimiento del runner activo
-   * si esa textura se extrajo de la rejilla. Mantiene el tamaño y el cuerpo
-   * sincronizados con la nueva imagen.
+   * Elige la textura del runner: pose temporal (disparo, impacto o
+   * habilidad) > ciclo de carrera según la velocidad real > reposo.
+   * La fase de carrera se acumula con la distancia recorrida, así que no se
+   * reinicia en cada frame de `update()`.
    */
-  private updateMoveTexture(): void {
+  private updatePose(delta: number): void {
     const baseKey = this.activeProfile.textureKey;
-    const moveKey = runnerMoveTextureKey(baseKey);
-    const target =
-      this.moveDirection.lengthSq() > 0 && this.scene.textures.exists(moveKey)
-        ? moveKey
-        : baseKey;
+    const now = this.scene.time.now;
 
-    if (target === this.currentTextureKey) {
+    if (this.activePose && now < this.poseUntil) {
+      this.applyPoseTexture(this.poseTextureKey(baseKey, this.activePose));
       return;
     }
 
-    this.currentTextureKey = target;
-    this.setTexture(target);
-    applyRunnerSpriteSize(this, target);
+    this.activePose = null;
+
+    const body = this.body as Phaser.Physics.Arcade.Body | null;
+    const speed = body ? body.speed : 0;
+
+    if (speed > RUN_ANIMATION_MIN_SPEED) {
+      // La cadencia depende de la velocidad real y de la distancia recorrida.
+      this.runDistance += speed * (Math.min(delta, 50) / 1000);
+      const frameCount = this.runFrameCount(baseKey);
+      if (frameCount > 0) {
+        const frame =
+          Math.floor(this.runDistance / RUN_ANIMATION_STEP) % frameCount;
+        this.applyPoseTexture(runnerRunTextureKey(baseKey, frame));
+        return;
+      }
+    } else {
+      this.runDistance = 0;
+    }
+
+    this.applyPoseTexture(baseKey);
+  }
+
+  /** Número de fotogramas de carrera extraídos para un runner. */
+  private runFrameCount(baseKey: string): number {
+    let count = 0;
+    while (this.scene.textures.exists(runnerRunTextureKey(baseKey, count))) {
+      count += 1;
+    }
+    return count;
+  }
+
+  private poseTextureKey(baseKey: string, pose: RunnerPose): string {
+    switch (pose) {
+      case 'fire':
+        return runnerFireTextureKey(baseKey);
+      case 'hit':
+        return runnerHitTextureKey(baseKey);
+      case 'skill':
+      default:
+        return runnerSkillTextureKey(baseKey);
+    }
+  }
+
+  /**
+   * Muestra una pose temporal (disparo, impacto o habilidad) con prioridad
+   * sobre el ciclo de carrera. Si la textura no existe, no cambia nada.
+   */
+  playPose(
+    pose: RunnerPose,
+    durationMs: number = POSE_DURATION_MS[pose],
+  ): void {
+    this.activePose = pose;
+    this.poseUntil = this.scene.time.now + durationMs;
+  }
+
+  /** Cambia de textura solo si existe y aún no está activa. */
+  private applyPoseTexture(key: string): void {
+    if (key === this.currentTextureKey || !this.scene.textures.exists(key)) {
+      return;
+    }
+
+    this.currentTextureKey = key;
+    this.setTexture(key);
+    applyRunnerSpriteSize(this, key);
   }
 
   private updateMovement(): void {
