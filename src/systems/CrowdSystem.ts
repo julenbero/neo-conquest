@@ -42,6 +42,15 @@ export interface CrowdSystemOptions {
     preferred: { x: number; y: number },
     margin: number,
   ) => { x: number; y: number };
+  /** Filas civiles preferidas para este distrito. */
+  civilianRows?: readonly number[];
+  /** Probabilidad de generar un animal en lugar de un civil. */
+  animalChance?: number;
+  /** Rango [min, max] de entidades simultáneas. */
+  countRange?: readonly [number, number];
+  walkSpeedScale?: number;
+  panicSpeedScale?: number;
+  panicIndicatorColor?: string;
 }
 
 type CrowdState = 'wandering' | 'panicked' | 'recovering';
@@ -100,6 +109,12 @@ export class CrowdSystem {
   private readonly vehicleSystem: VehicleSystem;
   private readonly getFireEffects?: () => readonly CrowdFireEffectPoint[];
   private readonly findOpenPosition?: CrowdSystemOptions['findOpenPosition'];
+  private readonly civilianRows?: readonly number[];
+  private readonly animalChance: number;
+  private readonly countRange: readonly [number, number];
+  private readonly walkSpeedScale: number;
+  private readonly panicSpeedScale: number;
+  private readonly panicIndicatorColor: string;
   private readonly entities: CrowdEntity[] = [];
   private readonly group: Phaser.Physics.Arcade.Group;
   private lastShotAt = -Infinity;
@@ -198,6 +213,15 @@ export class CrowdSystem {
     this.vehicleSystem = options.vehicleSystem;
     this.getFireEffects = options.getFireEffects;
     this.findOpenPosition = options.findOpenPosition;
+    this.civilianRows = options.civilianRows;
+    this.animalChance = Phaser.Math.Clamp(options.animalChance ?? 0.25, 0, 1);
+    this.countRange = options.countRange ?? [
+      MIN_SECONDARY_ENTITIES,
+      MAX_SECONDARY_ENTITIES,
+    ];
+    this.walkSpeedScale = options.walkSpeedScale ?? 1;
+    this.panicSpeedScale = options.panicSpeedScale ?? 1;
+    this.panicIndicatorColor = options.panicIndicatorColor ?? '#facc15';
 
     this.group = scene.physics.add.group({ allowGravity: false });
     this.spawnEntities();
@@ -420,8 +444,8 @@ export class CrowdSystem {
 
   private spawnEntities(): void {
     const count = Phaser.Math.Between(
-      MIN_SECONDARY_ENTITIES,
-      MAX_SECONDARY_ENTITIES,
+      this.countRange[0],
+      this.countRange[1],
     );
 
     const sectorIndexes = Phaser.Utils.Array.Shuffle(
@@ -430,9 +454,11 @@ export class CrowdSystem {
 
     for (let i = 0; i < count; i += 1) {
       const row =
-        Math.random() < 0.75
-          ? Phaser.Math.Between(0, CROWD_CIVILIAN_ROW_COUNT - 1)
-          : Phaser.Math.Between(CROWD_CIVILIAN_ROW_COUNT, 21);
+        Math.random() < this.animalChance
+          ? Phaser.Math.Between(CROWD_CIVILIAN_ROW_COUNT, 21)
+          : this.civilianRows && this.civilianRows.length > 0
+            ? Phaser.Utils.Array.GetRandom([...this.civilianRows])
+            : Phaser.Math.Between(0, CROWD_CIVILIAN_ROW_COUNT - 1);
       const animationKey = crowdAnimationKey(row);
       const key = crowdTextureKey(row, 0);
       if (!this.scene.textures.exists(key) || !this.scene.anims.exists(animationKey)) {
@@ -508,13 +534,13 @@ export class CrowdSystem {
       direction.normalize();
 
       const baseSpeed =
-        row < CROWD_CIVILIAN_ROW_COUNT
+        (row < CROWD_CIVILIAN_ROW_COUNT
           ? Phaser.Math.FloatBetween(20, 30)
-          : Phaser.Math.FloatBetween(30, 44);
+          : Phaser.Math.FloatBetween(30, 44)) * this.walkSpeedScale;
       const panicSpeed =
-        row < CROWD_CIVILIAN_ROW_COUNT
+        (row < CROWD_CIVILIAN_ROW_COUNT
           ? Phaser.Math.FloatBetween(95, 135)
-          : Phaser.Math.FloatBetween(150, 195);
+          : Phaser.Math.FloatBetween(150, 195)) * this.panicSpeedScale;
 
       const entity: CrowdEntity = {
         sprite,
@@ -740,7 +766,7 @@ export class CrowdSystem {
     entity.indicator
       .setText(phrase)
       .setFontSize(phrase === '!' ? 16 : 11)
-      .setColor(phrase === '!' ? '#facc15' : '#ef4444');
+      .setColor(phrase === '!' ? this.panicIndicatorColor : '#ef4444');
     entity.indicatorUntil = now + (phrase === '!' ? 1200 : 1700);
   }
 

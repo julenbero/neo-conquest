@@ -8,12 +8,14 @@ import { WeaponSystem } from '../systems/WeaponSystem';
 import { EnemyAISystem } from '../systems/EnemyAISystem';
 import { CrowdSystem } from '../systems/CrowdSystem';
 import {
+  getDistrictPersonality,
+  type DistrictPersonality,
+} from '../systems/DistrictPersonality';
+import {
   FLAME_PARTICLE_TEXTURE_KEY,
   PROP_TEXTURE_KEYS,
   SMOKE_PARTICLE_TEXTURE_KEY,
   TextureGenerator,
-  VEHICLE_TEXTURE_KEYS,
-  getBuildingChaosLevel,
   getBuildingTexturePool,
   getGridSpriteBounds,
   preloadExternalSprites,
@@ -43,8 +45,6 @@ const BLOCK_PITCH = 400;
 /** Número de manzanas por eje (6 x 6 = 36 manzanas). */
 const CITY_GRID = 6;
 
-const NEON_COLORS = [0x22d3ee, 0xff2bd6, 0xa855f7];
-
 /** Ancho de la acera que invade la calzada en cada manzana. */
 const SIDEWALK_MARGIN = 22;
 
@@ -52,9 +52,6 @@ const SIDEWALK_MARGIN = 22;
 const CROSSWALK_BAND = 30;
 const CROSSWALK_STRIPE = 6;
 const CROSSWALK_GAP = 5;
-
-/** Letreros neón que se reparten entre las fachadas. */
-const BUILDING_SIGNS = ['DINER', 'TACTICAL', 'NEXUS', 'RAMEN', 'HOTEL'];
 
 /** Margen alrededor del viewport para activar efectos de edificios. */
 const BUILDING_FIRE_VIEW_MARGIN = 180;
@@ -330,6 +327,7 @@ export class StreetActionScene extends Phaser.Scene {
   private dummies!: Phaser.Physics.Arcade.StaticGroup;
   private enemyAiSystem!: EnemyAISystem;
   private crowdSystem: CrowdSystem | null = null;
+  private districtPersonality: DistrictPersonality = getDistrictPersonality();
   private hud!: HudOverlay;
   private runnerKeys!: Phaser.Input.Keyboard.Key[];
   private abilitySpaceKey!: Phaser.Input.Keyboard.Key;
@@ -384,6 +382,11 @@ export class StreetActionScene extends Phaser.Scene {
       this.incursionData = undefined;
     }
 
+    this.districtPersonality = getDistrictPersonality(
+      this.incursionData?.districtId,
+      this.incursionData?.districtName,
+    );
+
     // Semilla por incursión: combina el distrito con un token aleatorio
     // para que cada entrada genere un trazado distinto.
     const districtSeed = hashMapSeed(this.incursionData?.districtId ?? 'free-play');
@@ -411,6 +414,7 @@ export class StreetActionScene extends Phaser.Scene {
 
     this.physics.world.setBounds(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
     this.cameras.main.setBounds(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+    this.cameras.main.setBackgroundColor(this.districtPersonality.palette.background);
 
     this.cityLayout = this.generateCityLayout();
     this.drawGround();
@@ -453,23 +457,23 @@ export class StreetActionScene extends Phaser.Scene {
       () => !this.vehicleSystem.isDriving,
     );
 
-    // Patrulla policial aparcada: usa la variante `vehicle_police`.
+    // Vehículo aparcado acorde a la personalidad del distrito.
     const parkedPoliceSpawn = this.findOpenWorldPosition({ x: 400, y: 800 }, 40);
     const parkedPolice = VehicleSystem.createParked(
       this,
       parkedPoliceSpawn.x,
       parkedPoliceSpawn.y,
+      this.districtPersonality.parkedVehicles[0],
     );
     this.physics.add.collider(this.player, parkedPolice);
     this.physics.add.collider(this.vehicleSystem.sprite, parkedPolice);
 
-    // Sedán civil aparcado: usa la variante `vehicle_sedan` de la rejilla.
     const parkedSedanSpawn = this.findOpenWorldPosition({ x: 800, y: 800 }, 40);
     const parkedSedan = VehicleSystem.createParked(
       this,
       parkedSedanSpawn.x,
       parkedSedanSpawn.y,
-      VEHICLE_TEXTURE_KEYS.sedan,
+      this.districtPersonality.parkedVehicles[1],
     );
     this.physics.add.collider(this.player, parkedSedan);
     this.physics.add.collider(this.vehicleSystem.sprite, parkedSedan);
@@ -511,6 +515,12 @@ export class StreetActionScene extends Phaser.Scene {
       getFireEffects: () => this.buildingFireEffects,
       findOpenPosition: (preferred, margin) =>
         this.findOpenWorldPosition(preferred, margin),
+      civilianRows: this.districtPersonality.crowdRows,
+      animalChance: this.districtPersonality.animalChance,
+      countRange: this.districtPersonality.crowdCount,
+      walkSpeedScale: this.districtPersonality.walkSpeedScale,
+      panicSpeedScale: this.districtPersonality.panicSpeedScale,
+      panicIndicatorColor: this.districtPersonality.palette.accentCss,
     });
 
     this.createAbilityVisuals();
@@ -1010,11 +1020,11 @@ export class StreetActionScene extends Phaser.Scene {
     ground.setDepth(0);
 
     // Asfalto base.
-    ground.fillStyle(0x070b14, 1);
+    ground.fillStyle(this.districtPersonality.palette.asphalt, 1);
     ground.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
 
     // Calzada algo más clara en las calles interiores.
-    ground.fillStyle(0x0f172a, 0.6);
+    ground.fillStyle(this.districtPersonality.palette.road, 0.65);
     for (let i = 1; i <= CITY_GRID - 1; i++) {
       const axis = i * BLOCK_PITCH;
       ground.fillRect(axis - ROAD_WIDTH / 2, 0, ROAD_WIDTH, WORLD_HEIGHT);
@@ -1038,12 +1048,12 @@ export class StreetActionScene extends Phaser.Scene {
       const sidewalkHeight = bottom - top;
 
       // Solera de la acera.
-      ground.fillStyle(0x1b2434, 1);
+      ground.fillStyle(this.districtPersonality.palette.sidewalk, 1);
       ground.fillRoundedRect(left, top, sidewalkWidth, sidewalkHeight, 12);
 
       // Plaza interior opcional (transitable).
       if (layout.plaza) {
-        ground.fillStyle(0x14202f, 0.9);
+        ground.fillStyle(this.districtPersonality.palette.plaza, 0.9);
         ground.fillRoundedRect(
           layout.plaza.x,
           layout.plaza.y,
@@ -1051,7 +1061,7 @@ export class StreetActionScene extends Phaser.Scene {
           layout.plaza.height,
           8,
         );
-        ground.lineStyle(1, 0x22d3ee, 0.22);
+        ground.lineStyle(1, this.districtPersonality.palette.laneCenter, 0.22);
         ground.strokeRoundedRect(
           layout.plaza.x,
           layout.plaza.y,
@@ -1062,21 +1072,21 @@ export class StreetActionScene extends Phaser.Scene {
       }
 
       // Contornos de los lotes edificables y callejones entre ellos.
-      ground.lineStyle(1, 0x0b1220, 0.75);
+      ground.lineStyle(1, this.districtPersonality.palette.lotLine, 0.75);
       for (const lot of layout.lots) {
         ground.strokeRoundedRect(lot.x, lot.y, lot.width, lot.height, 5);
       }
 
       // Bordillo exterior y filo neón.
-      ground.lineStyle(2, 0x334155, 0.9);
+      ground.lineStyle(2, this.districtPersonality.palette.sidewalkBorder, 0.9);
       ground.strokeRoundedRect(left, top, sidewalkWidth, sidewalkHeight, 12);
-      ground.lineStyle(1, 0x22d3ee, 0.1);
+      ground.lineStyle(1, this.districtPersonality.palette.laneCenter, 0.12);
       ground.strokeRoundedRect(left + 4, top + 4, sidewalkWidth - 8, sidewalkHeight - 8, 9);
-      ground.lineStyle(1, 0x0b1220, 0.85);
+      ground.lineStyle(1, this.districtPersonality.palette.lotLine, 0.85);
       ground.strokeRoundedRect(outer.x, outer.y, outer.width, outer.height, 6);
 
       // Losas de la acera en las bandas perimetrales.
-      ground.lineStyle(1, 0x0b1220, 0.45);
+      ground.lineStyle(1, this.districtPersonality.palette.lotLine, 0.45);
       for (let seamX = left + 14; seamX < right; seamX += 24) {
         ground.lineBetween(seamX, top + 3, seamX, outer.y - 3);
         ground.lineBetween(seamX, outer.y + outer.height + 3, seamX, bottom - 3);
@@ -1096,12 +1106,12 @@ export class StreetActionScene extends Phaser.Scene {
       const axis = i * BLOCK_PITCH;
 
       for (const offset of [-asphaltHalf + 5, asphaltHalf - 5]) {
-        this.drawRoadPaint(ground, true, axis, offset, 0xe2e8f0, 0.16, false);
-        this.drawRoadPaint(ground, false, axis, offset, 0xe2e8f0, 0.16, false);
+        this.drawRoadPaint(ground, true, axis, offset, this.districtPersonality.palette.laneEdge, 0.18, false);
+        this.drawRoadPaint(ground, false, axis, offset, this.districtPersonality.palette.laneEdge, 0.18, false);
       }
 
-      this.drawRoadPaint(ground, true, axis, 0, 0x22d3ee, 0.24, true);
-      this.drawRoadPaint(ground, false, axis, 0, 0x22d3ee, 0.24, true);
+      this.drawRoadPaint(ground, true, axis, 0, this.districtPersonality.palette.laneCenter, 0.26, true);
+      this.drawRoadPaint(ground, false, axis, 0, this.districtPersonality.palette.laneCenter, 0.26, true);
     }
   }
 
@@ -1416,10 +1426,7 @@ export class StreetActionScene extends Phaser.Scene {
   private createCityBlocks(): void {
     // Pool ponderado por distrito y nivel de caos, filtrado por las
     // texturas realmente extraídas de la rejilla.
-    this.buildingChaosLevel = getBuildingChaosLevel(
-      this.incursionData?.districtId,
-      this.incursionData?.districtName,
-    );
+    this.buildingChaosLevel = this.districtPersonality.chaos;
     this.buildingTexturePool = getBuildingTexturePool(
       this.incursionData?.districtId,
       this.incursionData?.districtName,
@@ -1430,7 +1437,8 @@ export class StreetActionScene extends Phaser.Scene {
     this.nextBuildingFireEffectsAt = 0;
 
     for (const layout of this.cityLayout) {
-      const color = NEON_COLORS[(layout.col + layout.row * 2) % NEON_COLORS.length]!;
+      const neonColors = this.districtPersonality.palette.neonColors;
+      const color = neonColors[(layout.col + layout.row * 2) % neonColors.length]!;
       for (const lot of layout.lots) {
         this.addBuilding(
           lot.x + lot.width / 2,
@@ -1565,6 +1573,7 @@ export class StreetActionScene extends Phaser.Scene {
       .setDisplaySize(visibleWidth * 0.55, Math.max(visibleHeight * 0.3, 18))
       .setAlpha(0.18)
       .setBlendMode(Phaser.BlendModes.ADD)
+      .setTint(this.districtPersonality.palette.neonColors[0]!)
       .setDepth(baseY + 1)
       .setVisible(false);
     this.tweens.add({
@@ -1589,7 +1598,7 @@ export class StreetActionScene extends Phaser.Scene {
         frequency: column >= 9 ? 380 : column === 8 ? 300 : column === 7 ? 240 : 170,
         scale: { start: 0.7, end: 2.3 },
         alpha: { start: 0.58, end: 0 },
-        tint: [0x8a95a3, 0xb6bfc8, 0xe2e8f0],
+        tint: [...this.districtPersonality.smokeTints],
         blendMode: Phaser.BlendModes.NORMAL,
         maxAliveParticles: 20,
         emitting: false,
@@ -1605,7 +1614,7 @@ export class StreetActionScene extends Phaser.Scene {
         frequency: column >= 9 ? 520 : column === 8 ? 280 : column === 7 ? 130 : 70,
         scale: { start: 0.85, end: 0.12 },
         alpha: { start: 0.95, end: 0 },
-        tint: [0xff3b1f, 0xff6b00, 0xffb703, 0xffe08a],
+        tint: [...this.districtPersonality.flameTints],
         blendMode: Phaser.BlendModes.ADD,
         gravityY: -18,
         maxAliveParticles: 16,
@@ -1749,6 +1758,7 @@ export class StreetActionScene extends Phaser.Scene {
         .setOrigin(0.5, 1)
         .setRotation(0)
         .setScale(scale)
+        .setTint(this.districtPersonality.buildingTint)
         .setDepth(baseY);
 
       if (column >= 4) {
@@ -1874,10 +1884,10 @@ export class StreetActionScene extends Phaser.Scene {
     // Letrero neón bajo el techo.
     if (width >= 100) {
       const sign =
-        BUILDING_SIGNS[
+        this.districtPersonality.signs[
           Math.abs(
             Math.round(x / 100) + Math.round(bottom / 100),
-          ) % BUILDING_SIGNS.length
+          ) % this.districtPersonality.signs.length
         ]!;
       const cssColor = `#${color.toString(16).padStart(6, '0')}`;
 
@@ -2167,16 +2177,16 @@ export class StreetActionScene extends Phaser.Scene {
       .text(width / 2, 56, 'NEO-DISTRICT CONQUEST', {
         fontFamily: 'monospace',
         fontSize: '22px',
-        color: '#22d3ee',
+        color: this.districtPersonality.palette.accentCss,
         align: 'center',
       })
       .setOrigin(0.5)
       .setScrollFactor(0)
-      .setShadow(0, 0, '#22d3ee', 8, true, true)
+      .setShadow(0, 0, this.districtPersonality.palette.accentCss, 8, true, true)
       .setDepth(DEPTH_SCENE_LABEL);
 
     this.add
-      .text(width / 2, 80, 'COMBATE URBANO // 2.5D', {
+      .text(width / 2, 80, this.districtPersonality.tagline, {
         fontFamily: 'monospace',
         fontSize: '11px',
         color: '#475569',

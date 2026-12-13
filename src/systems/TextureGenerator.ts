@@ -624,10 +624,10 @@ export type BuildingChaosLevel = 'stable' | 'chaotic' | 'warzone';
 export const DISTRICT_BUILDING_CATEGORIES: Readonly<
   Record<string, readonly BuildingCategory[]>
 > = {
-  d01_slums: ['ramen', 'diner'],
-  d02_industrial: ['bunker', 'tower'],
-  d03_port: ['bunker', 'tower'],
-  d04_market: ['ramen', 'diner'],
+  d01_slums: ['ramen', 'diner', 'urban_ruins'],
+  d02_industrial: ['bunker', 'tower', 'urban_ruins'],
+  d03_port: ['bunker', 'tower', 'urban_ruins'],
+  d04_market: ['ramen', 'diner', 'urban_ruins'],
   d05_core: ['tower', 'diner'],
   d06_cyberhub: ['tower', 'diner'],
   d07_financial: ['tower', 'diner'],
