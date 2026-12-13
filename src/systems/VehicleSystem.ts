@@ -574,7 +574,26 @@ export class VehicleSystem {
     const dy = down - up;
 
     if (dx === 0 && dy === 0) {
-      body.setAcceleration(0, 0);
+      // Sin dirección de teclas: derrape la velocidad actual.
+      const newForwardX = Math.cos(this.heading);
+      const newForwardY = Math.sin(this.heading);
+      const rightX = -newForwardY;
+      const rightY = newForwardX;
+
+      let forward = body.velocity.x * newForwardX + body.velocity.y * newForwardY;
+      let lateral = body.velocity.x * rightX + body.velocity.y * rightY;
+
+      forward = Phaser.Math.Clamp(
+        forward,
+        -MAX_REVERSE_SPEED,
+        maxSpeed,
+      );
+      lateral *= Math.exp(-LATERAL_GRIP * deltaSeconds);
+
+      body.setVelocity(
+        newForwardX * forward + rightX * lateral,
+        newForwardY * forward + rightY * lateral,
+      );
     } else {
       const len = Math.hypot(dx, dy);
       const dirX = dx / len;
@@ -587,30 +606,8 @@ export class VehicleSystem {
       if (Math.abs(diff) > maxStep) {
         this.heading += Math.sign(diff) * maxStep;
       }
-      // Velocidad máxima en esa dirección.
+      // Velocidad máxima en esa dirección (sin derrape que frene el giro).
       body.setVelocity(dirX * maxSpeed, dirY * maxSpeed);
     }
-
-    // Descompone la velocidad en avance y derrape lateral, y amortigua el
-    // componente lateral para que el coche derrape de forma controlada.
-    const newForwardX = Math.cos(this.heading);
-    const newForwardY = Math.sin(this.heading);
-    const rightX = -newForwardY;
-    const rightY = newForwardX;
-
-    let forward = body.velocity.x * newForwardX + body.velocity.y * newForwardY;
-    let lateral = body.velocity.x * rightX + body.velocity.y * rightY;
-
-    forward = Phaser.Math.Clamp(
-      forward,
-      -MAX_REVERSE_SPEED,
-      maxSpeed,
-    );
-    lateral *= Math.exp(-LATERAL_GRIP * deltaSeconds);
-
-    body.setVelocity(
-      newForwardX * forward + rightX * lateral,
-      newForwardY * forward + rightY * lateral,
-    );
   }
 }
