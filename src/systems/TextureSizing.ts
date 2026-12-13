@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { getGridSpriteBounds } from './TextureGenerator';
 
 /**
  * Ajuste visual de los sprites ilustrados importados desde
@@ -53,17 +54,16 @@ const RUNNER_ALPHA_BOUNDS: Readonly<Record<string, AlphaBounds>> = {
   runner_chip: { x: 16, y: 28, width: 704, height: 608 },
 };
 
-const ENEMY_SIZING: Readonly<Record<string, CharacterSizing>> = {
-  enemy_grunt: {
-    visibleHeight: 48,
-    bodyRadius: 11,
-    bounds: { x: 514, y: 336, width: 1104, height: 1472 },
-  },
-  enemy_heavy: {
-    visibleHeight: 54,
-    bodyRadius: 14,
-    bounds: { x: 522, y: 204, width: 1216, height: 1696 },
-  },
+/**
+ * Medidas de los enemigos. La caja visible no se fija aquí: se mide al
+ * recortar `enemy_grid`, de modo que ajustar las regiones de la rejilla no
+ * obliga a tocar esta tabla.
+ */
+type EnemySizing = Omit<CharacterSizing, 'bounds'>;
+
+const ENEMY_SIZING: Readonly<Record<string, EnemySizing>> = {
+  enemy_grunt: { visibleHeight: 48, bodyRadius: 11 },
+  enemy_heavy: { visibleHeight: 54, bodyRadius: 14 },
 };
 
 const DEFAULT_BOUNDS: AlphaBounds = {
@@ -73,10 +73,9 @@ const DEFAULT_BOUNDS: AlphaBounds = {
   height: FALLBACK_CHARACTER_SIZE,
 };
 
-const DEFAULT_ENEMY_SIZING: CharacterSizing = {
+const DEFAULT_ENEMY_SIZING: EnemySizing = {
   visibleHeight: 48,
   bodyRadius: 11,
-  bounds: DEFAULT_BOUNDS,
 };
 
 const VEHICLE_ALPHA_BOUNDS: Readonly<Record<string, AlphaBounds>> = {
@@ -177,18 +176,20 @@ export function applyRunnerSpriteSize(
 /**
  * Aplica tamaño visible y cuerpo circular a un enemigo. Los `grunt` miden
  * 48px y los `heavy` 54px, con un cuerpo algo mayor para acompañar su
- * resistencia extra. Devuelve la altura visible para centrar la barra de vida.
+ * resistencia extra. La caja visible sale del recorte de `enemy_grid`.
+ * Devuelve la altura visible para centrar la barra de vida.
  */
 export function applyEnemySpriteSize(
   sprite: Phaser.Physics.Arcade.Sprite,
   textureKey: string,
 ): number {
   const sizing = ENEMY_SIZING[textureKey] ?? DEFAULT_ENEMY_SIZING;
+  const bounds = getGridSpriteBounds(textureKey);
   return applyCharacterSizing(
     sprite,
     textureKey,
-    sizing,
-    ENEMY_SIZING[textureKey] !== undefined,
+    { ...sizing, bounds: bounds ?? DEFAULT_BOUNDS },
+    bounds !== undefined,
   );
 }
 

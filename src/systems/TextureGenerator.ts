@@ -30,10 +30,14 @@ export const VEHICLE_TEXTURE_KEY = VEHICLE_TEXTURE_KEYS.armored;
 
 /**
  * Sprites ilustrados opcionales de `public/assets/sprites`. Cada clave es una
- * imagen individual: nunca se cargan como hoja de frames ni se recortan por
- * rejilla; si el archivo no existe, `TextureGenerator` dibuja el respaldo.
+ * imagen individual; la rejilla de enemigos se carga como una sola imagen y
+ * luego se recorta en texturas individuales. Si el archivo no existe,
+ * `TextureGenerator` dibuja el respaldo procedural.
  */
 export const EXTERNAL_SPRITE_BASE = 'assets/sprites';
+
+/** Rejilla ilustrada con todos los enemigos. */
+export const ENEMY_GRID_KEY = 'enemy_grid';
 
 export const EXTERNAL_SPRITE_FILES: Readonly<Record<string, string>> = {
   [RUNNER_TEXTURE_KEYS.rex]: 'runner_rex.png',
@@ -42,9 +46,51 @@ export const EXTERNAL_SPRITE_FILES: Readonly<Record<string, string>> = {
   [RUNNER_TEXTURE_KEYS.chip]: 'runner_chip.png',
   [VEHICLE_TEXTURE_KEYS.armored]: 'vehicle_armored.png',
   [VEHICLE_TEXTURE_KEYS.police]: 'vehicle_police.png',
-  [ENEMY_TEXTURES[0]]: 'enemy_grunt.png',
-  [ENEMY_TEXTURES[1]]: 'enemy_heavy.png',
+  [ENEMY_GRID_KEY]: 'enemy_grid.png',
 };
+
+/** Región rectangular dentro de una textura, en píxeles de origen. */
+export interface SpriteRegion {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Regiones de `enemy_grid.png` (2688x1512) que se extraen como texturas
+ * individuales. Ajusta aquí las coordenadas si cambia la ilustración: cada
+ * región se recorta, se le quita el fondo claro y se registra con su clave.
+ * Añadir más entradas permite variantes de disparo/movimiento sin tocar el
+ * resto del código.
+ */
+export const ENEMY_GRID_REGIONS: Readonly<Record<string, SpriteRegion>> = {
+  // Enemigo táctico oscuro (fila superior izquierda).
+  [ENEMY_TEXTURES[0]]: { x: 88, y: 166, width: 218, height: 270 },
+  // Enemigo pesado carmesí (esquina inferior derecha).
+  [ENEMY_TEXTURES[1]]: { x: 1894, y: 1204, width: 426, height: 264 },
+};
+
+/**
+ * Distancia de color máxima (canales RGB) para considerar que un píxel del
+ * borde pertenece al fondo claro de la rejilla.
+ */
+const GRID_BACKGROUND_TOLERANCE = 48;
+
+/** Tamaño mínimo de la caja visible para aceptar una región extraída. */
+const GRID_MIN_VISIBLE_SIZE = 24;
+
+/**
+ * Cajas visibles de los sprites extraídos de la rejilla, medidas al recortar
+ * el fondo. `TextureSizing` las usa para escalar y centrar el cuerpo sin
+ * tablas de medidas acopladas a una imagen concreta.
+ */
+const gridSpriteBounds = new Map<string, SpriteRegion>();
+
+/** Caja visible de un sprite extraído de la rejilla, si ya se recortó. */
+export function getGridSpriteBounds(key: string): SpriteRegion | undefined {
+  return gridSpriteBounds.get(key);
+}
 
 /**
  * Encola con `load.image` los sprites externos que aún no existan. Se llama
@@ -171,6 +217,10 @@ const RUNNER_STYLES: RunnerStyle[] = [
 export class TextureGenerator {
   /** Genera todas las texturas que falten en la escena. */
   static generateAll(scene: Phaser.Scene): void {
+    // Primero la rejilla: si existe, sus recortes ocupan las claves de enemigo
+    // y las generaciones procedurales de abajo se saltan por `textures.exists`.
+    TextureGenerator.extractEnemyGrid(scene);
+
     for (const style of RUNNER_STYLES) {
       TextureGenerator.generateRunner(scene, style);
     }
@@ -185,6 +235,192 @@ export class TextureGenerator {
     TextureGenerator.generateCrater(scene);
     TextureGenerator.generateFuego(scene);
     TextureGenerator.generateMuzzleFlash(scene);
+  }
+
+  // -------------------------------------------------------------------------
+  // Rejilla de enemigos
+  // -------------------------------------------------------------------------
+
+  /**
+   * Extrae de `enemy_grid` las regiones de `ENEMY_GRID_REGIONS` como texturas
+   * individuales, recortando el fondo claro. Si la rejilla no está cargada, o
+   * una región no deja píxeles visibles, la clave se queda sin textura y
+   * `generateEnemy` dibuja el respaldo procedural.
+   */
+  private static extractEnemyGrid(scene: Phaser.Scene): void {
+    if (!scene.textures.exists(ENEMY_GRID_KEY)) {
+      return;
+    }
+
+    const source = scene.textures.get(ENEMY_GRID_KEY).getSourceImage();
+    if (
+      !(source instanceof HTMLImageElement) &&
+      !(source instanceof HTMLCanvasElement)
+    ) {
+      return;
+    }
+    const sourceWidth = source.width;
+    const sourceHeight = source.height;
+
+    for (const [key, region] of Object.entries(ENEMY_GRID_REGIONS)) {
+      if (scene.textures.exists(key)) {
+        continue;
+      }
+
+      // Recorta la región a los límites reales de la hoja.
+      const x = Phaser.Math.Clamp(Math.round(region.x), 0, sourceWidth - 1);
+      const y = Phaser.Math.Clamp(Math.round(region.y), 0, sourceHeight - 1);
+      const width = Math.min(Math.round(region.width), sourceWidth - x);
+      const height = Math.min(Math.round(region.height), sourceHeight - y);
+      if (width <= 0 || height <= 0) {
+        continue;
+      }
+
+      const texture = scene.textures.createCanvas(key, width, height);
+      if (!texture) {
+        continue;
+      }
+
+      const context = texture.context;
+      context.clearRect(0, 0, width, height);
+      context.drawImage(source, x, y, width, height, 0, 0, width, height);
+
+      const imageData = context.getImageData(0, 0, width, height);
+      const bounds = TextureGenerator.cutLightBackground(imageData);
+      if (!bounds) {
+        // Región vacía: se descarta para que se dibuje el respaldo.
+        scene.textures.remove(key);
+        continue;
+      }
+
+      context.putImageData(imageData, 0, 0);
+      texture.refresh();
+      gridSpriteBounds.set(key, bounds);
+    }
+  }
+
+  /**
+   * Hace transparente el fondo claro conectado con el borde de la región y
+   * devuelve la caja de píxeles que quedan visibles. Al inundar solo desde el
+   * borde no se perforan zonas claras internas del personaje (ojos, brillos o
+   * placas de armadura).
+   */
+  private static cutLightBackground(
+    imageData: ImageData,
+  ): SpriteRegion | null {
+    const { data, width, height } = imageData;
+    const [bgR, bgG, bgB] = TextureGenerator.sampleBorderColor(
+      data,
+      width,
+      height,
+    );
+    const toleranceSq = GRID_BACKGROUND_TOLERANCE ** 2;
+    const visited = new Uint8Array(width * height);
+    const stack: number[] = [];
+
+    const isBackground = (index: number): boolean => {
+      const offset = index * 4;
+      if (data[offset + 3] === 0) {
+        return true;
+      }
+      const dr = data[offset]! - bgR;
+      const dg = data[offset + 1]! - bgG;
+      const db = data[offset + 2]! - bgB;
+      return dr * dr + dg * dg + db * db <= toleranceSq;
+    };
+
+    const push = (index: number): void => {
+      if (visited[index] === 0 && isBackground(index)) {
+        visited[index] = 1;
+        stack.push(index);
+      }
+    };
+
+    for (let x = 0; x < width; x += 1) {
+      push(x);
+      push((height - 1) * width + x);
+    }
+    for (let y = 0; y < height; y += 1) {
+      push(y * width);
+      push(y * width + width - 1);
+    }
+
+    while (stack.length > 0) {
+      const index = stack.pop()!;
+      data[index * 4 + 3] = 0;
+
+      const x = index % width;
+      const y = (index - x) / width;
+      if (x > 0) push(index - 1);
+      if (x < width - 1) push(index + 1);
+      if (y > 0) push(index - width);
+      if (y < height - 1) push(index + width);
+    }
+
+    // Caja de los píxeles que siguen visibles.
+    let minX = width;
+    let minY = height;
+    let maxX = -1;
+    let maxY = -1;
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        if (data[(y * width + x) * 4 + 3] === 0) {
+          continue;
+        }
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+
+    if (
+      maxX - minX + 1 < GRID_MIN_VISIBLE_SIZE ||
+      maxY - minY + 1 < GRID_MIN_VISIBLE_SIZE
+    ) {
+      return null;
+    }
+
+    return {
+      x: minX,
+      y: minY,
+      width: maxX - minX + 1,
+      height: maxY - minY + 1,
+    };
+  }
+
+  /** Color mediano del borde: el fondo claro de la rejilla, de forma robusta. */
+  private static sampleBorderColor(
+    data: Uint8ClampedArray,
+    width: number,
+    height: number,
+  ): [number, number, number] {
+    const reds: number[] = [];
+    const greens: number[] = [];
+    const blues: number[] = [];
+
+    const add = (x: number, y: number): void => {
+      const offset = (y * width + x) * 4;
+      reds.push(data[offset]!);
+      greens.push(data[offset + 1]!);
+      blues.push(data[offset + 2]!);
+    };
+
+    for (let x = 0; x < width; x += 4) {
+      add(x, 0);
+      add(x, height - 1);
+    }
+    for (let y = 0; y < height; y += 4) {
+      add(0, y);
+      add(width - 1, y);
+    }
+
+    const median = (values: number[]): number => {
+      values.sort((a, b) => a - b);
+      return values[Math.floor(values.length / 2)]!;
+    };
+
+    return [median(reds), median(greens), median(blues)];
   }
 
   private static begin(scene: Phaser.Scene): Phaser.GameObjects.Graphics {
