@@ -3,7 +3,7 @@ import { PlayerController } from './PlayerController';
 import { applyVehicleSpriteSize } from './TextureSizing';
 import {
   PROP_TEXTURE_KEYS,
-  VEHICLE_TEXTURE_KEY,
+  VEHICLE_TEXTURE_KEYS,
 } from './TextureGenerator';
 
 /** Velocidades y aceleraciones en píxeles por segundo (o por segundo al cuadrado). */
@@ -81,11 +81,16 @@ export class VehicleSystem {
     buildings: Phaser.Physics.Arcade.StaticGroup,
     x: number,
     y: number,
+    textureKey: string = VEHICLE_TEXTURE_KEYS.armored,
   ) {
     this.scene = scene;
     this.player = player;
 
-    this.vehicle = scene.physics.add.sprite(x, y, VEHICLE_TEXTURE_KEY);
+    const resolvedTexture =
+      scene.textures.exists(textureKey)
+        ? textureKey
+        : VEHICLE_TEXTURE_KEYS.armored;
+    this.vehicle = scene.physics.add.sprite(x, y, resolvedTexture);
     this.vehicle.setDepth(y);
     this.vehicle.setCollideWorldBounds(true);
     this.vehicle.setImmovable(true);
@@ -111,6 +116,31 @@ export class VehicleSystem {
       right: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D),
       interact: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E),
     };
+  }
+
+  /**
+   * Crea una patrulla aparcada y colisionable, sin controles de conducción.
+   * Permite usar la variante `vehicle_police` sin duplicar la lógica del
+   * vehículo manejable.
+   */
+  static createParked(
+    scene: Phaser.Scene,
+    x: number,
+    y: number,
+    textureKey: string = VEHICLE_TEXTURE_KEYS.police,
+  ): Phaser.Physics.Arcade.Sprite {
+    const resolvedTexture = scene.textures.exists(textureKey)
+      ? textureKey
+      : VEHICLE_TEXTURE_KEYS.police;
+    const sprite = scene.physics.add.sprite(x, y, resolvedTexture);
+    applyVehicleSpriteSize(sprite);
+    sprite.setDepth(y);
+    sprite.setImmovable(true);
+
+    const body = sprite.body as Phaser.Physics.Arcade.Body;
+    body.setAllowGravity(false);
+
+    return sprite;
   }
 
   get isDriving(): boolean {

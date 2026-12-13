@@ -5,7 +5,7 @@ import Phaser from 'phaser';
  * `public/assets/sprites`.
  *
  * Los PNG externos son mucho mayores que las texturas procedurales (2048px
- * frente a 48px) y llevan bastante margen transparente. Para que se vean
+ * frente a 48px) y llevan margen transparente. Para que se vean
  * proporcionados en la calle 2.5D calculamos la escala a partir de la caja
  * visible de cada ilustración y recolocamos el origen y el cuerpo físico en
  * píxeles de origen, de modo que las colisiones sigan midiendo lo mismo que
@@ -20,12 +20,11 @@ const RUNNER_BODY_RADIUS = 11;
 
 /** Tamaño nativo de las texturas procedurales de reserva. */
 const FALLBACK_CHARACTER_SIZE = 48;
-const FALLBACK_RUNNER_BODY_OFFSET = 13;
 
-/** Anchura visible del vehículo blindado en píxeles de mundo. */
-const VEHICLE_VISIBLE_WIDTH = 88;
+/** Anchura visible de los vehículos en píxeles de mundo. */
+const VEHICLE_VISIBLE_WIDTH = 80;
 
-/** Cuerpo físico del vehículo en píxeles de mundo. */
+/** Cuerpo físico común de los vehículos en píxeles de mundo. */
 const VEHICLE_BODY_WIDTH = 52;
 const VEHICLE_BODY_HEIGHT = 26;
 
@@ -36,23 +35,53 @@ interface AlphaBounds {
   height: number;
 }
 
+interface CharacterSizing {
+  visibleHeight: number;
+  bodyRadius: number;
+  bounds: AlphaBounds;
+}
+
 /**
  * Caja de píxeles opacos dentro de cada PNG, medida con el canal alfa.
  * Solo se usa cuando el archivo externo está cargado; si falta, la textura
  * procedural se dibuja a 48x48 y se aplica el camino de reserva.
  */
 const RUNNER_ALPHA_BOUNDS: Readonly<Record<string, AlphaBounds>> = {
-  runner_rex: { x: 406, y: 340, width: 1436, height: 1422 },
-  runner_val: { x: 566, y: 304, width: 938, height: 1508 },
-  runner_kai: { x: 352, y: 344, width: 1362, height: 1452 },
-  runner_chip: { x: 316, y: 394, width: 1412, height: 1484 },
+  runner_rex: { x: 20, y: 24, width: 1248, height: 656 },
+  runner_val: { x: 16, y: 12, width: 1120, height: 656 },
+  runner_kai: { x: 18, y: 22, width: 1184, height: 656 },
+  runner_chip: { x: 16, y: 28, width: 704, height: 608 },
 };
 
-const VEHICLE_ALPHA_BOUNDS: AlphaBounds = {
-  x: 244,
-  y: 176,
-  width: 1818,
-  height: 1402,
+const ENEMY_SIZING: Readonly<Record<string, CharacterSizing>> = {
+  enemy_grunt: {
+    visibleHeight: 48,
+    bodyRadius: 11,
+    bounds: { x: 514, y: 336, width: 1104, height: 1472 },
+  },
+  enemy_heavy: {
+    visibleHeight: 56,
+    bodyRadius: 14,
+    bounds: { x: 522, y: 204, width: 1216, height: 1696 },
+  },
+};
+
+const DEFAULT_BOUNDS: AlphaBounds = {
+  x: 0,
+  y: 0,
+  width: FALLBACK_CHARACTER_SIZE,
+  height: FALLBACK_CHARACTER_SIZE,
+};
+
+const DEFAULT_ENEMY_SIZING: CharacterSizing = {
+  visibleHeight: 48,
+  bodyRadius: 11,
+  bounds: DEFAULT_BOUNDS,
+};
+
+const VEHICLE_ALPHA_BOUNDS: Readonly<Record<string, AlphaBounds>> = {
+  vehicle_armored: { x: 250, y: 182, width: 1808, height: 1392 },
+  vehicle_police: { x: 18, y: 22, width: 432, height: 256 },
 };
 
 function getFrameSize(
@@ -65,13 +94,60 @@ function getFrameSize(
 
 /** Una textura es externa cuando supera con creces el tamaño del fallback. */
 function isExternalTexture(width: number, height: number): boolean {
-  return width > FALLBACK_CHARACTER_SIZE * 2 || height > FALLBACK_CHARACTER_SIZE * 2;
+  return (
+    width > FALLBACK_CHARACTER_SIZE * 2 ||
+    height > FALLBACK_CHARACTER_SIZE * 2
+  );
 }
 
 function asBody(
   sprite: Phaser.Physics.Arcade.Sprite,
 ): Phaser.Physics.Arcade.Body {
   return sprite.body as Phaser.Physics.Arcade.Body;
+}
+
+/**
+ * Aplica tamaño visible, origen y cuerpo circular a un personaje.
+ * Funciona tanto con los PNG externos como con la textura procedural 48x48.
+ */
+function applyCharacterSizing(
+  sprite: Phaser.Physics.Arcade.Sprite,
+  textureKey: string,
+  sizing: CharacterSizing,
+  hasExternalArt: boolean,
+): void {
+  const { width, height } = getFrameSize(sprite, textureKey);
+  const body = asBody(sprite);
+
+  if (!hasExternalArt || !isExternalTexture(width, height)) {
+    sprite.setOrigin(0.5, 0.5);
+    sprite.setDisplaySize(FALLBACK_CHARACTER_SIZE, FALLBACK_CHARACTER_SIZE);
+
+    const offset = FALLBACK_CHARACTER_SIZE / 2 - sizing.bodyRadius;
+    body.updateBounds();
+    body.setCircle(sizing.bodyRadius, offset, offset);
+    return;
+  }
+
+  const { bounds } = sizing;
+  // Escala en píxeles de mundo por píxel de textura.
+  const scale = sizing.visibleHeight / bounds.height;
+  sprite.setOrigin(
+    (bounds.x + bounds.width / 2) / width,
+    (bounds.y + bounds.height / 2) / height,
+  );
+  sprite.setDisplaySize(width * scale, height * scale);
+
+  body.updateBounds();
+
+  // El cuerpo se define en píxeles de textura y Phaser lo multiplica por la
+  // escala del sprite; compensamos para mantener su radio en mundo.
+  const sourceRadius = sizing.bodyRadius / scale;
+  body.setCircle(
+    sourceRadius,
+    width * sprite.originX - sourceRadius,
+    height * sprite.originY - sourceRadius,
+  );
 }
 
 /**
@@ -82,71 +158,65 @@ export function applyRunnerSpriteSize(
   sprite: Phaser.Physics.Arcade.Sprite,
   textureKey: string,
 ): void {
-  const { width, height } = getFrameSize(sprite, textureKey);
   const bounds = RUNNER_ALPHA_BOUNDS[textureKey];
+  applyCharacterSizing(
+    sprite,
+    textureKey,
+    {
+      visibleHeight: RUNNER_VISIBLE_HEIGHT,
+      bodyRadius: RUNNER_BODY_RADIUS,
+      bounds: bounds ?? DEFAULT_BOUNDS,
+    },
+    bounds !== undefined,
+  );
+}
+
+/**
+ * Aplica tamaño visible y cuerpo circular a un enemigo. Los `grunt` miden
+ * 48px y los `heavy` 56px, con un cuerpo algo mayor para acompañar su
+ * resistencia extra.
+ */
+export function applyEnemySpriteSize(
+  sprite: Phaser.Physics.Arcade.Sprite,
+  textureKey: string,
+): void {
+  const sizing = ENEMY_SIZING[textureKey] ?? DEFAULT_ENEMY_SIZING;
+  applyCharacterSizing(
+    sprite,
+    textureKey,
+    sizing,
+    ENEMY_SIZING[textureKey] !== undefined,
+  );
+}
+
+/**
+ * Aplica tamaño visible, origen y cuerpo rectangular a un vehículo,
+ * manteniendo las colisiones en el mismo tamaño de mundo que antes.
+ */
+export function applyVehicleSpriteSize(
+  sprite: Phaser.Physics.Arcade.Sprite,
+): void {
+  const textureKey = sprite.texture.key;
+  const { width, height } = getFrameSize(sprite, textureKey);
+  const bounds = VEHICLE_ALPHA_BOUNDS[textureKey];
+  const body = asBody(sprite);
 
   if (!bounds || !isExternalTexture(width, height)) {
     sprite.setOrigin(0.5, 0.5);
-    sprite.setDisplaySize(FALLBACK_CHARACTER_SIZE, FALLBACK_CHARACTER_SIZE);
+    sprite.setDisplaySize(width, height);
 
-    const body = asBody(sprite);
     body.updateBounds();
-    body.setCircle(
-      RUNNER_BODY_RADIUS,
-      FALLBACK_RUNNER_BODY_OFFSET,
-      FALLBACK_RUNNER_BODY_OFFSET,
-    );
+    body.setSize(VEHICLE_BODY_WIDTH, VEHICLE_BODY_HEIGHT, true);
     return;
   }
 
-  // Escala en píxeles de mundo por píxel de textura.
-  const scale = RUNNER_VISIBLE_HEIGHT / bounds.height;
+  const scale = VEHICLE_VISIBLE_WIDTH / bounds.width;
   sprite.setOrigin(
     (bounds.x + bounds.width / 2) / width,
     (bounds.y + bounds.height / 2) / height,
   );
   sprite.setDisplaySize(width * scale, height * scale);
 
-  const body = asBody(sprite);
-  body.updateBounds();
-
-  // El cuerpo se define en píxeles de textura y Phaser lo multiplica por la
-  // escala del sprite; compensamos para mantener su radio en mundo.
-  const sourceRadius = RUNNER_BODY_RADIUS / scale;
-  body.setCircle(
-    sourceRadius,
-    width * sprite.originX - sourceRadius,
-    height * sprite.originY - sourceRadius,
-  );
-}
-
-/**
- * Aplica tamaño visible, origen y cuerpo rectangular al vehículo blindado,
- * manteniendo las colisiones en el mismo tamaño de mundo que antes.
- */
-export function applyVehicleSpriteSize(
-  sprite: Phaser.Physics.Arcade.Sprite,
-): void {
-  const { width, height } = getFrameSize(sprite, sprite.texture.key);
-
-  if (!isExternalTexture(width, height)) {
-    sprite.setOrigin(0.5, 0.5);
-    sprite.setDisplaySize(width, height);
-
-    const body = asBody(sprite);
-    body.updateBounds();
-    body.setSize(VEHICLE_BODY_WIDTH, VEHICLE_BODY_HEIGHT, true);
-    return;
-  }
-
-  const scale = VEHICLE_VISIBLE_WIDTH / VEHICLE_ALPHA_BOUNDS.width;
-  sprite.setOrigin(
-    (VEHICLE_ALPHA_BOUNDS.x + VEHICLE_ALPHA_BOUNDS.width / 2) / width,
-    (VEHICLE_ALPHA_BOUNDS.y + VEHICLE_ALPHA_BOUNDS.height / 2) / height,
-  );
-  sprite.setDisplaySize(width * scale, height * scale);
-
-  const body = asBody(sprite);
   body.updateBounds();
 
   const bodyWidth = VEHICLE_BODY_WIDTH / scale;

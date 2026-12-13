@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { PlayerController } from './PlayerController';
+import { applyEnemySpriteSize } from './TextureSizing';
 import { VehicleSystem } from './VehicleSystem';
 import {
   ENEMY_TEXTURES,
@@ -9,15 +10,27 @@ import { COMBAT_DAMAGE_EVENT } from '../types/combat';
 
 /** Texturas y medidas de los enemigos. */
 const ENEMY_BULLET_TEXTURE_KEY = 'enemy-bullet';
-const ENEMY_BODY_RADIUS = 11;
-const ENEMY_BODY_OFFSET = 13;
 const ENEMY_MAX_HP = 100;
-const ENEMY_BAR_WIDTH = 32;
 const ENEMY_BAR_HEIGHT = 4;
-const ENEMY_BAR_OFFSET = 32;
+const ENEMY_BAR_GAP = 8;
 const ENEMY_HIT_FLASH_MS = 80;
 /** Las barras de vida quedan siempre por encima del mundo con Y-sorting. */
 const ENEMY_BAR_DEPTH = 14000;
+
+interface EnemyDefinition {
+  maxHp: number;
+  barWidth: number;
+}
+
+const ENEMY_DEFINITIONS: Readonly<Record<string, EnemyDefinition>> = {
+  enemy_grunt: { maxHp: ENEMY_MAX_HP, barWidth: 32 },
+  enemy_heavy: { maxHp: ENEMY_MAX_HP * 2, barWidth: 40 },
+};
+
+const DEFAULT_ENEMY_DEFINITION: EnemyDefinition = {
+  maxHp: ENEMY_MAX_HP,
+  barWidth: 32,
+};
 
 /** IA: detección, patrulla y combate. */
 const ENEMY_DETECTION_RADIUS = 420;
@@ -71,8 +84,8 @@ type ArcadeCollisionTarget =
  * detecta. Lleva su propia barra de vida y muere al quedarse sin HP.
  */
 class Enemy extends Phaser.Physics.Arcade.Sprite {
-  readonly maxHp = ENEMY_MAX_HP;
-  hp = ENEMY_MAX_HP;
+  readonly maxHp: number;
+  hp: number;
   state: EnemyState = 'PATROL';
   readonly patrolA: Phaser.Math.Vector2;
   readonly patrolB: Phaser.Math.Vector2;
@@ -83,6 +96,8 @@ class Enemy extends Phaser.Physics.Arcade.Sprite {
 
   private readonly barBack: Phaser.GameObjects.Rectangle;
   private readonly barFill: Phaser.GameObjects.Rectangle;
+  private readonly barWidth: number;
+  private readonly barOffset: number;
   private flashTimer?: Phaser.Time.TimerEvent;
 
   constructor(
@@ -95,13 +110,18 @@ class Enemy extends Phaser.Physics.Arcade.Sprite {
     scene.add.existing(this);
     scene.physics.add.existing(this);
 
+    const definition =
+      ENEMY_DEFINITIONS[textureKey] ?? DEFAULT_ENEMY_DEFINITION;
+    this.maxHp = definition.maxHp;
+    this.hp = definition.maxHp;
+    this.barWidth = definition.barWidth;
+
     this.setDepth(y);
     this.setCollideWorldBounds(true);
-    this.setCircle(
-      ENEMY_BODY_RADIUS,
-      ENEMY_BODY_OFFSET,
-      ENEMY_BODY_OFFSET,
-    );
+    applyEnemySpriteSize(this, textureKey);
+
+    // La barra se coloca justo por encima de la silueta visible.
+    this.barOffset = this.displayHeight * this.originY + ENEMY_BAR_GAP;
 
     this.patrolA = new Phaser.Math.Vector2(x, y - ENEMY_PATROL_RANGE);
     this.patrolB = new Phaser.Math.Vector2(x, y + ENEMY_PATROL_RANGE);
@@ -110,8 +130,8 @@ class Enemy extends Phaser.Physics.Arcade.Sprite {
     this.barBack = scene.add
       .rectangle(
         x,
-        y - ENEMY_BAR_OFFSET,
-        ENEMY_BAR_WIDTH,
+        y - this.barOffset,
+        this.barWidth,
         ENEMY_BAR_HEIGHT,
         0x0b0f19,
         0.92,
@@ -121,9 +141,9 @@ class Enemy extends Phaser.Physics.Arcade.Sprite {
 
     this.barFill = scene.add
       .rectangle(
-        x - ENEMY_BAR_WIDTH / 2 + 1,
-        y - ENEMY_BAR_OFFSET,
-        ENEMY_BAR_WIDTH - 2,
+        x - this.barWidth / 2 + 1,
+        y - this.barOffset,
+        this.barWidth - 2,
         ENEMY_BAR_HEIGHT - 2,
         0x22c55e,
         1,
@@ -138,10 +158,10 @@ class Enemy extends Phaser.Physics.Arcade.Sprite {
 
   /** Mantiene la barra de vida pegada al enemigo. */
   updateBars(): void {
-    this.barBack.setPosition(this.x, this.y - ENEMY_BAR_OFFSET);
+    this.barBack.setPosition(this.x, this.y - this.barOffset);
     this.barFill.setPosition(
-      this.x - ENEMY_BAR_WIDTH / 2 + 1,
-      this.y - ENEMY_BAR_OFFSET,
+      this.x - this.barWidth / 2 + 1,
+      this.y - this.barOffset,
     );
   }
 

@@ -354,6 +354,11 @@ export class StreetActionScene extends Phaser.Scene {
       () => !this.vehicleSystem.isDriving,
     );
 
+    // Patrulla policial aparcada: usa la variante `vehicle_police`.
+    const parkedPolice = VehicleSystem.createParked(this, 400, 800);
+    this.physics.add.collider(this.player, parkedPolice);
+    this.physics.add.collider(this.vehicleSystem.sprite, parkedPolice);
+
     // Las balas impactan en el auto salvo cuando el jugador lo conduce.
     this.weaponSystem.registerVehicleCollisions(
       this.vehicleSystem.sprite,
@@ -380,6 +385,8 @@ export class StreetActionScene extends Phaser.Scene {
         this.enemyAiSystem.applyBulletDamage(target, hit.damage, hit.crit);
       },
     );
+
+    this.physics.add.collider(this.enemyAiSystem.enemyGroup, parkedPolice);
 
     this.createAbilityVisuals();
     this.createSceneLabel();

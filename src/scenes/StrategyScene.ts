@@ -47,6 +47,9 @@ const EXTERNAL_SPRITES: Readonly<Record<string, string>> = {
   runner_kai: 'runner_kai.png',
   runner_chip: 'runner_chip.png',
   vehicle_armored: 'vehicle_armored.png',
+  vehicle_police: 'vehicle_police.png',
+  enemy_grunt: 'enemy_grunt.png',
+  enemy_heavy: 'enemy_heavy.png',
 };
 
 /** Retícula de calles/manzanas dibujada dentro de cada territorio. */

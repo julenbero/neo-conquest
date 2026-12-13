@@ -21,7 +21,12 @@ export const RUNNER_TEXTURE_KEYS = {
 export const ENEMY_TEXTURES = ['enemy_grunt', 'enemy_heavy'] as const;
 
 /** Textura del vehículo conducido. */
-export const VEHICLE_TEXTURE_KEY = 'vehicle_armored';
+export const VEHICLE_TEXTURE_KEYS = {
+  armored: 'vehicle_armored',
+  police: 'vehicle_police',
+} as const;
+
+export const VEHICLE_TEXTURE_KEY = VEHICLE_TEXTURE_KEYS.armored;
 
 /** Props urbanos decorativos. */
 export const PROP_TEXTURE_KEYS = {
@@ -500,7 +505,7 @@ export class TextureGenerator {
   }
 
   private static generatePoliceVehicle(scene: Phaser.Scene): void {
-    const key = 'vehicle_police';
+    const key = VEHICLE_TEXTURE_KEYS.police;
 
     if (scene.textures.exists(key)) {
       return;
