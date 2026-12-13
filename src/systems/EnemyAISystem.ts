@@ -1,18 +1,17 @@
 import Phaser from 'phaser';
 import { PlayerController } from './PlayerController';
 import { VehicleSystem } from './VehicleSystem';
+import { ENEMY_TEXTURES } from './TextureGenerator';
 
 /** Texturas y medidas de los enemigos. */
-const ENEMY_TEXTURE_KEY = 'enemy-runner';
 const ENEMY_BULLET_TEXTURE_KEY = 'enemy-bullet';
-const ENEMY_SIZE = 28;
 const ENEMY_BODY_RADIUS = 11;
+const ENEMY_BODY_OFFSET = 13;
 const ENEMY_MAX_HP = 100;
 const ENEMY_BAR_WIDTH = 32;
 const ENEMY_BAR_HEIGHT = 4;
-const ENEMY_BAR_OFFSET = 22;
+const ENEMY_BAR_OFFSET = 30;
 const ENEMY_HIT_FLASH_MS = 80;
-const ENEMY_NEON_COLOR = 0xff5a3c;
 
 /** IA: detección, patrulla y combate. */
 const ENEMY_DETECTION_RADIUS = 420;
@@ -80,44 +79,23 @@ class Enemy extends Phaser.Physics.Arcade.Sprite {
   private readonly barFill: Phaser.GameObjects.Rectangle;
   private flashTimer?: Phaser.Time.TimerEvent;
 
-  /** Genera la textura circular roja/naranja neón del enemigo. */
-  static ensureTexture(scene: Phaser.Scene): void {
-    if (scene.textures.exists(ENEMY_TEXTURE_KEY)) {
-      return;
-    }
-
-    const graphics = scene.make.graphics({ x: 0, y: 0 }, false);
-
-    // Sombra.
-    graphics.fillStyle(0x000000, 0.35);
-    graphics.fillCircle(14, 15, 12);
-
-    // Cuerpo y borde neón.
-    graphics.fillStyle(0x2a0d0a, 1);
-    graphics.fillCircle(14, 14, 12);
-    graphics.lineStyle(2, ENEMY_NEON_COLOR, 1);
-    graphics.strokeCircle(14, 14, 11);
-
-    // Anillo interior ámbar.
-    graphics.lineStyle(1, 0xffb703, 0.7);
-    graphics.strokeCircle(14, 14, 6);
-
-    // Núcleo luminoso.
-    graphics.fillStyle(0xffd166, 1);
-    graphics.fillCircle(14, 14, 3);
-
-    graphics.generateTexture(ENEMY_TEXTURE_KEY, ENEMY_SIZE, ENEMY_SIZE);
-    graphics.destroy();
-  }
-
-  constructor(scene: Phaser.Scene, x: number, y: number) {
-    super(scene, x, y, ENEMY_TEXTURE_KEY);
+  constructor(
+    scene: Phaser.Scene,
+    x: number,
+    y: number,
+    textureKey: string,
+  ) {
+    super(scene, x, y, textureKey);
     scene.add.existing(this);
     scene.physics.add.existing(this);
 
     this.setDepth(9);
     this.setCollideWorldBounds(true);
-    this.setCircle(ENEMY_BODY_RADIUS, 3, 3);
+    this.setCircle(
+      ENEMY_BODY_RADIUS,
+      ENEMY_BODY_OFFSET,
+      ENEMY_BODY_OFFSET,
+    );
 
     this.patrolA = new Phaser.Math.Vector2(x, y - ENEMY_PATROL_RANGE);
     this.patrolB = new Phaser.Math.Vector2(x, y + ENEMY_PATROL_RANGE);
@@ -253,7 +231,6 @@ export class EnemyAISystem {
     this.player = player;
     this.vehicleSystem = vehicleSystem;
 
-    Enemy.ensureTexture(scene);
     EnemyAISystem.ensureBulletTexture(scene);
 
     this.enemies = scene.physics.add.group();
@@ -271,7 +248,8 @@ export class EnemyAISystem {
 
     for (let index = 0; index < total; index += 1) {
       const spawn = SPAWN_POINTS[index]!;
-      const enemy = new Enemy(scene, spawn.x, spawn.y);
+      const textureKey = ENEMY_TEXTURES[index % ENEMY_TEXTURES.length]!;
+      const enemy = new Enemy(scene, spawn.x, spawn.y, textureKey);
       this.enemies.add(enemy);
     }
 

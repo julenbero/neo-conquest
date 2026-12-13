@@ -1,7 +1,9 @@
 import Phaser from 'phaser';
 import squadData from '../data/squad.json';
 
-const PLAYER_SIZE = 32;
+/** Cuerpo circular de 22px centrado en el sprite 2.5D de 48x48. */
+const PLAYER_BODY_RADIUS = 11;
+const PLAYER_BODY_OFFSET = 13;
 
 /** Valores de reserva si squad.json no contiene datos válidos. */
 const DEFAULT_MAX_HP = 100;
@@ -161,7 +163,7 @@ export function loadRunnerProfiles(): RunnerProfile[] {
       moveSpeed: moveSpeedUnits * MOVE_SPEED_SCALE,
       weaponId: toStringValue(raw.defaultWeaponId, ''),
       color: RUNNER_COLORS[index % RUNNER_COLORS.length]!,
-      textureKey: `player-${id}`,
+      textureKey: id,
       ability: loadAbility(raw.ability),
     };
   });
@@ -177,7 +179,7 @@ export function loadRunnerProfiles(): RunnerProfile[] {
       moveSpeed: DEFAULT_MOVE_SPEED,
       weaponId: '',
       color: RUNNER_COLORS[0]!,
-      textureKey: 'player-runner_default',
+      textureKey: 'runner_default',
       ability: { ...DEFAULT_ABILITY },
     });
   }
@@ -204,47 +206,6 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
   private shieldUntil = 0;
   private sprintUntil = 0;
 
-  /** Genera una textura procedural por runner con su color neón. */
-  static ensureTextures(scene: Phaser.Scene): void {
-    for (const profile of loadRunnerProfiles()) {
-      PlayerController.drawRunnerTexture(scene, profile);
-    }
-  }
-
-  private static drawRunnerTexture(
-    scene: Phaser.Scene,
-    profile: RunnerProfile,
-  ): void {
-    if (scene.textures.exists(profile.textureKey)) {
-      return;
-    }
-
-    const graphics = scene.make.graphics({ x: 0, y: 0 }, false);
-    const color = profile.color;
-
-    // Cuerpo circular.
-    graphics.fillStyle(0x0b0f19, 1);
-    graphics.fillCircle(PLAYER_SIZE / 2, PLAYER_SIZE / 2, 15);
-    graphics.lineStyle(2, color, 1);
-    graphics.strokeCircle(PLAYER_SIZE / 2, PLAYER_SIZE / 2, 14);
-
-    // Flecha frontal apuntando a la derecha (rotación 0).
-    graphics.fillStyle(color, 1);
-    graphics.beginPath();
-    graphics.moveTo(30, 16);
-    graphics.lineTo(20, 10);
-    graphics.lineTo(20, 22);
-    graphics.closePath();
-    graphics.fillPath();
-
-    // Núcleo luminoso.
-    graphics.fillStyle(0xe0f2fe, 1);
-    graphics.fillCircle(16, 16, 3);
-
-    graphics.generateTexture(profile.textureKey, PLAYER_SIZE, PLAYER_SIZE);
-    graphics.destroy();
-  }
-
   constructor(scene: Phaser.Scene, x: number, y: number) {
     super(scene, x, y, loadRunnerProfiles()[0]!.textureKey);
 
@@ -262,8 +223,8 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
     this.setDepth(10);
     this.setCollideWorldBounds(true);
 
-    // Cuerpo circular de 22px de diámetro centrado en el sprite de 32x32.
-    this.setCircle(11, 5, 5);
+    // Cuerpo circular de 22px centrado en el sprite 2.5D de 48x48.
+    this.setCircle(PLAYER_BODY_RADIUS, PLAYER_BODY_OFFSET, PLAYER_BODY_OFFSET);
 
     const keyboard = scene.input.keyboard;
     if (!keyboard) {

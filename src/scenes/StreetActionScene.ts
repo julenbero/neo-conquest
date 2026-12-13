@@ -6,6 +6,7 @@ import {
 import { VehicleSystem } from '../systems/VehicleSystem';
 import { WeaponSystem } from '../systems/WeaponSystem';
 import { EnemyAISystem } from '../systems/EnemyAISystem';
+import { TextureGenerator } from '../systems/TextureGenerator';
 import { HudOverlay } from '../ui/HudOverlay';
 import {
   SQUAD_SNAPSHOT_KEY,
@@ -286,6 +287,9 @@ export class StreetActionScene extends Phaser.Scene {
   }
 
   create(): void {
+    // Genera todas las texturas 2.5D antes de crear sprites.
+    TextureGenerator.generateAll(this);
+
     this.physics.world.setBounds(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
     this.cameras.main.setBounds(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
 
@@ -294,7 +298,6 @@ export class StreetActionScene extends Phaser.Scene {
     this.createCityBlocks();
 
     // Jugador en una intersección despejada de la ciudad.
-    PlayerController.ensureTextures(this);
     this.player = new PlayerController(this, 450, 450);
     this.registerRunnerKeys();
     this.registerAbilityKeys();

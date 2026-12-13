@@ -1,9 +1,7 @@
 import Phaser from 'phaser';
 import { PlayerController } from './PlayerController';
+import { VEHICLE_TEXTURE_KEY } from './TextureGenerator';
 
-const VEHICLE_TEXTURE_KEY = 'vehicle-urban';
-const VEHICLE_WIDTH = 56;
-const VEHICLE_HEIGHT = 32;
 const VEHICLE_BODY_WIDTH = 52;
 const VEHICLE_BODY_HEIGHT = 26;
 
@@ -66,52 +64,6 @@ export class VehicleSystem {
   private wrecked = false;
   private hitFlashTimer?: Phaser.Time.TimerEvent;
 
-  /** Genera una sola vez la textura procedural del vehículo. */
-  static ensureTexture(scene: Phaser.Scene): void {
-    if (scene.textures.exists(VEHICLE_TEXTURE_KEY)) {
-      return;
-    }
-
-    const graphics = scene.make.graphics({ x: 0, y: 0 }, false);
-
-    // Sombra y carrocería.
-    graphics.fillStyle(0x000000, 0.35);
-    graphics.fillRoundedRect(2, 3, 52, 27, 8);
-    graphics.fillStyle(0x101a2c, 1);
-    graphics.fillRoundedRect(2, 2, 52, 28, 8);
-
-    // Borde neón.
-    graphics.lineStyle(2, 0x22d3ee, 0.95);
-    graphics.strokeRoundedRect(3, 3, 50, 26, 7);
-
-    // Cabina.
-    graphics.fillStyle(0x07101d, 1);
-    graphics.fillRoundedRect(17, 8, 18, 16, 4);
-    graphics.lineStyle(1, 0x22d3ee, 0.45);
-    graphics.strokeRoundedRect(17, 8, 18, 16, 4);
-
-    // Detalle magenta central.
-    graphics.fillStyle(0xff2bd6, 0.75);
-    graphics.fillRect(11, 15, 5, 2);
-
-    // Faros delanteros (lado derecho = frente).
-    graphics.fillStyle(0xe0f2fe, 1);
-    graphics.fillRect(47, 7, 5, 4);
-    graphics.fillRect(47, 21, 5, 4);
-
-    // Pilotos traseros.
-    graphics.fillStyle(0xff2bd6, 0.9);
-    graphics.fillRect(4, 8, 3, 4);
-    graphics.fillRect(4, 20, 3, 4);
-
-    graphics.generateTexture(
-      VEHICLE_TEXTURE_KEY,
-      VEHICLE_WIDTH,
-      VEHICLE_HEIGHT,
-    );
-    graphics.destroy();
-  }
-
   constructor(
     scene: Phaser.Scene,
     player: PlayerController,
@@ -121,8 +73,6 @@ export class VehicleSystem {
   ) {
     this.scene = scene;
     this.player = player;
-
-    VehicleSystem.ensureTexture(scene);
 
     this.vehicle = scene.physics.add.sprite(x, y, VEHICLE_TEXTURE_KEY);
     this.vehicle.setDepth(8);
