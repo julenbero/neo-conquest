@@ -10,9 +10,11 @@ import {
   PROP_TEXTURE_KEYS,
   TextureGenerator,
   VEHICLE_TEXTURE_KEYS,
+  getBuildingChaosLevel,
   getBuildingTexturePool,
   getGridSpriteBounds,
   preloadExternalSprites,
+  type BuildingChaosLevel,
 } from '../systems/TextureGenerator';
 import { HudOverlay } from '../ui/HudOverlay';
 import {
@@ -320,6 +322,7 @@ export class StreetActionScene extends Phaser.Scene {
   private resolutionNoticeBack!: Phaser.GameObjects.Rectangle;
   private movementDebugText!: Phaser.GameObjects.Text;
   private buildingTexturePool: string[] = [];
+  private buildingChaosLevel: BuildingChaosLevel = 'stable';
   private lastBuildingTextureKey: string | null = null;
   private mapSeed = 1;
   private cityLayout: CityBlockLayout[] = [];
@@ -1373,12 +1376,16 @@ export class StreetActionScene extends Phaser.Scene {
 
   /** Recorre las manzanas generadas y coloca sus edificios y props. */
   private createCityBlocks(): void {
-    // Pool por distrito: intactas (0-8) y, solo en una incursión/en disputa,
-    // también la dañada (9). Se filtra por texturas realmente extraídas.
+    // Pool ponderado por distrito y nivel de caos, filtrado por las
+    // texturas realmente extraídas de la rejilla.
+    this.buildingChaosLevel = getBuildingChaosLevel(
+      this.incursionData?.districtId,
+      this.incursionData?.districtName,
+    );
     this.buildingTexturePool = getBuildingTexturePool(
       this.incursionData?.districtId,
       this.incursionData?.districtName,
-      Boolean(this.incursionData),
+      this.buildingChaosLevel,
     ).filter((key) => this.textures.exists(key));
     this.lastBuildingTextureKey = null;
 
@@ -1429,7 +1436,13 @@ export class StreetActionScene extends Phaser.Scene {
       );
     }
 
-    if ((row * 5 + col * 3) % 13 === 4) {
+    const hasChaosDebris =
+      this.buildingChaosLevel === 'warzone'
+        ? (row + col) % 3 === 0
+        : this.buildingChaosLevel === 'chaotic'
+          ? (row * 2 + col) % 5 === 0
+          : false;
+    if (hasChaosDebris || (row * 5 + col * 3) % 13 === 4) {
       const x = centerX + 54;
       const y = bottom + 6;
       this.add
@@ -1528,8 +1541,28 @@ export class StreetActionScene extends Phaser.Scene {
       );
       const visibleWidth = sourceWidth * scale;
       const visibleHeight = sourceHeight * scale;
-      collisionWidth = visibleWidth * 0.86;
-      collisionHeight = Math.min(visibleHeight * 0.5, height * 0.95);
+      const column = Number(
+        /^building_row\d+_col(\d+)$/.exec(textureKey)?.[1] ?? 0,
+      );
+      // La hitbox sigue la progresión visual: intactos ~45% de la altura,
+      // dañados ~40%, colapsados ~30% y escombros/cenizas casi planos.
+      let widthRatio = 0.86;
+      let heightRatio = 0.45;
+      if (column >= 9) {
+        widthRatio = 0.45;
+        heightRatio = 0.12;
+      } else if (column === 8) {
+        widthRatio = 0.6;
+        heightRatio = 0.2;
+      } else if (column === 7) {
+        widthRatio = 0.72;
+        heightRatio = 0.3;
+      } else if (column >= 4) {
+        widthRatio = 0.82;
+        heightRatio = 0.4;
+      }
+      collisionWidth = visibleWidth * widthRatio;
+      collisionHeight = Math.min(visibleHeight * heightRatio, height * 0.95);
 
       const collision = this.add
         .rectangle(
@@ -1542,6 +1575,9 @@ export class StreetActionScene extends Phaser.Scene {
         )
         .setDepth(baseY - 0.01);
       this.buildings.add(collision);
+      const collisionBody = collision.body as Phaser.Physics.Arcade.StaticBody | null;
+      collisionBody?.setSize(collisionWidth, collisionHeight, true);
+      collisionBody?.updateCenter();
 
       this.add
         .image(x, baseY, textureKey)
@@ -1554,7 +1590,7 @@ export class StreetActionScene extends Phaser.Scene {
 
     // Respaldo procedural: la colisión también se limita a la base.
     collisionWidth = width * 0.9;
-    collisionHeight = height * 0.55;
+    collisionHeight = height * 0.45;
     const collision = this.add
       .rectangle(
         x,
@@ -1566,6 +1602,9 @@ export class StreetActionScene extends Phaser.Scene {
       )
       .setDepth(baseY - 0.01);
     this.buildings.add(collision);
+    const collisionBody = collision.body as Phaser.Physics.Arcade.StaticBody | null;
+    collisionBody?.setSize(collisionWidth, collisionHeight, true);
+    collisionBody?.updateCenter();
 
     // Halo neón exterior (solo visual).
     this.add

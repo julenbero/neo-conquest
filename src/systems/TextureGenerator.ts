@@ -268,56 +268,72 @@ export const VEHICLE_GRID_REGIONS: Readonly<Record<string, SpriteRegion>> = {
 };
 
 /**
- * Regiones de `building_grid.png` (4 filas × 10 columnas).
- * Cada fila es una categoría de edificio y cada columna una variante:
- * - fila 0 `ramen`: puesto/local de ramen con toldo y faroles.
- * - fila 1 `diner`: diner/local neón con franjas luminosas y antenas.
- * - fila 2 `tower`: torre corporativa/nexus con ventanales y proyector.
- * - fila 3 `bunker`: estructura/búnker táctico con radar y puerta blindada.
- * Columnas 0-8: variantes intactas; columna 9: variante dañada/desgastada.
- * Ajusta aquí las coordenadas si cambia la ilustración.
+ * Regiones de `building_grid.png` (5 filas × 10 columnas), extraídas como
+ * texturas individuales `building_row<row>_col<col>`.
+ *
+ * La progresión visual de izquierda a derecha es:
+ * - Columnas 0-3: edificios intactos.
+ * - Columnas 4-6: dañados, incendiados o con impactos.
+ * - Columnas 7-9: ruinas, estructuras colapsadas y escombros.
+ *
+ * Filas:
+ * - 0 `ramen`: puestos de ramen y comida callejera.
+ * - 1 `diner`: locales y diners neón.
+ * - 2 `tower`: torres corporativas / nexus.
+ * - 3 `bunker`: búnkeres y puestos tácticos.
+ * - 4 `urban_ruins`: bloques residenciales, almacenes y complejos urbanos.
  */
 export const BUILDING_GRID_REGIONS: Readonly<Record<string, SpriteRegion>> = {
-  ['building_0_0']: { x: 69, y: 90, width: 222, height: 266 },
-  ['building_0_1']: { x: 317, y: 110, width: 237, height: 250 },
-  ['building_0_2']: { x: 610, y: 90, width: 182, height: 270 },
-  ['building_0_3']: { x: 835, y: 110, width: 227, height: 250 },
-  ['building_0_4']: { x: 1107, y: 91, width: 209, height: 266 },
-  ['building_0_5']: { x: 1365, y: 91, width: 218, height: 265 },
-  ['building_0_6']: { x: 1623, y: 95, width: 231, height: 264 },
-  ['building_0_7']: { x: 1897, y: 90, width: 181, height: 270 },
-  ['building_0_8']: { x: 2135, y: 87, width: 237, height: 271 },
-  ['building_0_9']: { x: 2398, y: 90, width: 221, height: 278 },
-  ['building_1_0']: { x: 69, y: 424, width: 221, height: 260 },
-  ['building_1_1']: { x: 330, y: 455, width: 220, height: 228 },
-  ['building_1_2']: { x: 605, y: 419, width: 179, height: 268 },
-  ['building_1_3']: { x: 844, y: 441, width: 222, height: 246 },
-  ['building_1_4']: { x: 1107, y: 468, width: 220, height: 215 },
-  ['building_1_5']: { x: 1374, y: 454, width: 210, height: 229 },
-  ['building_1_6']: { x: 1625, y: 440, width: 220, height: 247 },
-  ['building_1_7']: { x: 1904, y: 419, width: 180, height: 268 },
-  ['building_1_8']: { x: 2138, y: 415, width: 221, height: 268 },
-  ['building_1_9']: { x: 2398, y: 424, width: 221, height: 259 },
-  ['building_2_0']: { x: 96, y: 754, width: 192, height: 368 },
-  ['building_2_1']: { x: 341, y: 742, width: 200, height: 373 },
-  ['building_2_2']: { x: 607, y: 741, width: 173, height: 373 },
-  ['building_2_3']: { x: 858, y: 762, width: 196, height: 352 },
-  ['building_2_4']: { x: 1110, y: 754, width: 191, height: 360 },
-  ['building_2_5']: { x: 1366, y: 755, width: 192, height: 358 },
-  ['building_2_6']: { x: 1635, y: 762, width: 194, height: 352 },
-  ['building_2_7']: { x: 1908, y: 743, width: 174, height: 371 },
-  ['building_2_8']: { x: 2149, y: 770, width: 198, height: 344 },
-  ['building_2_9']: { x: 2424, y: 753, width: 192, height: 369 },
-  ['building_3_0']: { x: 71, y: 1174, width: 216, height: 273 },
-  ['building_3_1']: { x: 323, y: 1160, width: 233, height: 282 },
-  ['building_3_2']: { x: 597, y: 1163, width: 199, height: 280 },
-  ['building_3_3']: { x: 840, y: 1181, width: 230, height: 260 },
-  ['building_3_4']: { x: 1108, y: 1182, width: 215, height: 260 },
-  ['building_3_5']: { x: 1365, y: 1202, width: 216, height: 240 },
-  ['building_3_6']: { x: 1618, y: 1182, width: 231, height: 259 },
-  ['building_3_7']: { x: 1891, y: 1160, width: 201, height: 282 },
-  ['building_3_8']: { x: 2132, y: 1196, width: 232, height: 246 },
-  ['building_3_9']: { x: 2403, y: 1175, width: 214, height: 272 },
+  ['building_row0_col0']: { x: 71, y: 52, width: 217, height: 271 },
+  ['building_row0_col1']: { x: 316, y: 65, width: 249, height: 263 },
+  ['building_row0_col2']: { x: 610, y: 52, width: 181, height: 275 },
+  ['building_row0_col3']: { x: 832, y: 74, width: 233, height: 254 },
+  ['building_row0_col4']: { x: 1107, y: 64, width: 233, height: 268 },
+  ['building_row0_col5']: { x: 1365, y: 63, width: 223, height: 270 },
+  ['building_row0_col6']: { x: 1624, y: 83, width: 228, height: 243 },
+  ['building_row0_col7']: { x: 1898, y: 84, width: 198, height: 252 },
+  ['building_row0_col8']: { x: 2131, y: 77, width: 246, height: 251 },
+  ['building_row0_col9']: { x: 2398, y: 79, width: 228, height: 250 },
+  ['building_row1_col0']: { x: 69, y: 369, width: 221, height: 217 },
+  ['building_row1_col1']: { x: 330, y: 394, width: 219, height: 193 },
+  ['building_row1_col2']: { x: 604, y: 364, width: 180, height: 225 },
+  ['building_row1_col3']: { x: 844, y: 384, width: 221, height: 206 },
+  ['building_row1_col4']: { x: 1106, y: 409, width: 219, height: 180 },
+  ['building_row1_col5']: { x: 1374, y: 372, width: 209, height: 224 },
+  ['building_row1_col6']: { x: 1625, y: 383, width: 219, height: 213 },
+  ['building_row1_col7']: { x: 1884, y: 364, width: 202, height: 229 },
+  ['building_row1_col8']: { x: 2131, y: 371, width: 236, height: 220 },
+  ['building_row1_col9']: { x: 2397, y: 378, width: 230, height: 212 },
+  ['building_row2_col0']: { x: 97, y: 627, width: 188, height: 279 },
+  ['building_row2_col1']: { x: 342, y: 619, width: 197, height: 283 },
+  ['building_row2_col2']: { x: 606, y: 617, width: 173, height: 284 },
+  ['building_row2_col3']: { x: 858, y: 634, width: 193, height: 267 },
+  ['building_row2_col4']: { x: 1110, y: 627, width: 220, height: 282 },
+  ['building_row2_col5']: { x: 1367, y: 628, width: 232, height: 281 },
+  ['building_row2_col6']: { x: 1637, y: 634, width: 191, height: 270 },
+  ['building_row2_col7']: { x: 1912, y: 618, width: 186, height: 282 },
+  ['building_row2_col8']: { x: 2143, y: 666, width: 210, height: 241 },
+  ['building_row2_col9']: { x: 2397, y: 654, width: 229, height: 251 },
+  ['building_row3_col0']: { x: 72, y: 945, width: 214, height: 231 },
+  ['building_row3_col1']: { x: 324, y: 933, width: 231, height: 238 },
+  ['building_row3_col2']: { x: 597, y: 934, width: 198, height: 238 },
+  ['building_row3_col3']: { x: 839, y: 950, width: 230, height: 221 },
+  ['building_row3_col4']: { x: 1107, y: 952, width: 240, height: 223 },
+  ['building_row3_col5']: { x: 1366, y: 951, width: 223, height: 223 },
+  ['building_row3_col6']: { x: 1619, y: 951, width: 229, height: 219 },
+  ['building_row3_col7']: { x: 1880, y: 952, width: 219, height: 229 },
+  ['building_row3_col8']: { x: 2124, y: 948, width: 242, height: 232 },
+  ['building_row3_col9']: { x: 2398, y: 978, width: 228, height: 196 },
+  ['building_row4_col0']: { x: 92, y: 1217, width: 190, height: 225 },
+  ['building_row4_col1']: { x: 342, y: 1219, width: 193, height: 232 },
+  ['building_row4_col2']: { x: 587, y: 1249, width: 222, height: 194 },
+  ['building_row4_col3']: { x: 847, y: 1265, width: 225, height: 177 },
+  ['building_row4_col4']: { x: 1111, y: 1217, width: 215, height: 238 },
+  ['building_row4_col5']: { x: 1366, y: 1212, width: 222, height: 240 },
+  ['building_row4_col6']: { x: 1621, y: 1245, width: 224, height: 208 },
+  ['building_row4_col7']: { x: 1876, y: 1222, width: 225, height: 234 },
+  ['building_row4_col8']: { x: 2134, y: 1228, width: 232, height: 221 },
+  ['building_row4_col9']: { x: 2396, y: 1249, width: 230, height: 195 },
 };
 
 /** Categoría de edificio correspondiente a cada fila de la rejilla. */
@@ -326,16 +342,23 @@ export const BUILDING_CATEGORY_BY_ROW = [
   'diner',
   'tower',
   'bunker',
+  'urban_ruins',
 ] as const;
 
 export type BuildingCategory =
   (typeof BUILDING_CATEGORY_BY_ROW)[number];
 
-/** Columnas intactas de `building_grid.png` (0-8). */
-export const BUILDING_INTACT_COLUMNS = [0, 1, 2, 3, 4, 5, 6, 7, 8] as const;
+/** Columnas intactas (0-3) de `building_grid.png`. */
+export const BUILDING_INTACT_COLUMNS = [0, 1, 2, 3] as const;
 
-/** Columna de la variante dañada/desgastada de `building_grid.png`. */
-export const BUILDING_DAMAGED_COLUMN = 9;
+/** Columnas dañadas/incendiadas (4-6) de `building_grid.png`. */
+export const BUILDING_DAMAGED_COLUMNS = [4, 5, 6] as const;
+
+/** Columnas en ruinas/colapsadas/escombros (7-9) de `building_grid.png`. */
+export const BUILDING_RUIN_COLUMNS = [7, 8, 9] as const;
+
+/** Nivel de caos visual asociado a un distrito. */
+export type BuildingChaosLevel = 'stable' | 'chaotic' | 'warzone';
 
 /**
  * Mapeo explícito de los distritos reales del juego a categorías permitidas.
@@ -351,6 +374,19 @@ export const DISTRICT_BUILDING_CATEGORIES: Readonly<
   d05_core: ['tower', 'diner'],
   d06_cyberhub: ['tower', 'diner'],
   d07_financial: ['tower', 'diner'],
+};
+
+/** Nivel de caos visual por distrito real. */
+export const DISTRICT_BUILDING_CHAOS: Readonly<
+  Record<string, BuildingChaosLevel>
+> = {
+  d01_slums: 'warzone',
+  d02_industrial: 'chaotic',
+  d03_port: 'chaotic',
+  d04_market: 'warzone',
+  d05_core: 'stable',
+  d06_cyberhub: 'stable',
+  d07_financial: 'stable',
 };
 
 /** Normaliza un id/nombre para comparar palabras clave sin acentos. */
@@ -402,29 +438,115 @@ export function getBuildingCategoriesForDistrict(
 }
 
 /**
- * Claves de `BUILDING_GRID_REGIONS` disponibles para un distrito. Las
- * columnas intactas (0-8) siempre están; la dañada (9) solo si el distrito
- * está marcado como dañado/en combate/en disputa.
+ * Nivel de caos visual de un distrito. Se detectan primero los distritos
+ * explícitos y después etiquetas como mercado negro, zona de guerra o
+ * suburbio dañado; los industriales quedan como caóticos y el resto,
+ * estable.
+ */
+export function getBuildingChaosLevel(
+  districtId?: string,
+  districtName?: string,
+): BuildingChaosLevel {
+  const byId = districtId ? DISTRICT_BUILDING_CHAOS[districtId] : undefined;
+  if (byId) {
+    return byId;
+  }
+
+  const text = normalizeDistrictText(`${districtId ?? ''} ${districtName ?? ''}`);
+  if (
+    /(mercado negro|zona de guerra|suburbio|warzone|slums?|bajos|hostil|invasion|caos|destruido|dano|ruina)/.test(
+      text,
+    )
+  ) {
+    return 'warzone';
+  }
+  if (
+    /(industrial|fundicion|puerto|port|tactico|tactical|bunker|militar|fortific)/.test(
+      text,
+    )
+  ) {
+    return 'chaotic';
+  }
+  return 'stable';
+}
+
+/**
+ * Pool ponderado de claves de `BUILDING_GRID_REGIONS` para un distrito.
+ *
+ * - Estable: categorías del distrito, columnas 0-3 y daño puntual en la 4.
+ * - Caótico: categorías del distrito más `urban_ruins`; todas las columnas,
+ *   con las ruinas (7-9) duplicadas.
+ * - Zona de guerra: todas las filas, columnas intactas una vez, dañadas
+ *   duplicadas y ruinas triplicadas, especialmente `urban_ruins`.
+ *
+ * Las repeticiones del pool son pesos de selección aleatoria.
  */
 export function getBuildingTexturePool(
   districtId?: string,
   districtName?: string,
-  damaged = false,
+  chaosLevel: BuildingChaosLevel = getBuildingChaosLevel(
+    districtId,
+    districtName,
+  ),
 ): readonly string[] {
-  const categories = getBuildingCategoriesForDistrict(districtId, districtName);
-  const columns: readonly number[] = damaged
-    ? [...BUILDING_INTACT_COLUMNS, BUILDING_DAMAGED_COLUMN]
-    : BUILDING_INTACT_COLUMNS;
+  const categories =
+    chaosLevel === 'warzone'
+      ? BUILDING_CATEGORY_BY_ROW
+      : getBuildingCategoriesForDistrict(districtId, districtName);
+  const activeCategories: readonly BuildingCategory[] =
+    chaosLevel === 'stable'
+      ? categories
+      : Array.from(new Set([...categories, 'urban_ruins'] as const));
   const pool: string[] = [];
 
+  const addKey = (row: number, column: number, times: number): void => {
+    const key = `building_row${row}_col${column}`;
+    if (key in BUILDING_GRID_REGIONS) {
+      for (let i = 0; i < times; i += 1) {
+        pool.push(key);
+      }
+    }
+  };
+
   for (const [row, category] of BUILDING_CATEGORY_BY_ROW.entries()) {
-    if (!categories.includes(category)) {
+    if (!activeCategories.includes(category)) {
       continue;
     }
-    for (const column of columns) {
-      const key = `building_${row}_${column}`;
-      if (key in BUILDING_GRID_REGIONS) {
-        pool.push(key);
+
+    if (chaosLevel === 'stable') {
+      for (const column of BUILDING_INTACT_COLUMNS) {
+        addKey(row, column, 1);
+      }
+      addKey(row, 4, 1);
+    } else if (chaosLevel === 'chaotic') {
+      for (const column of BUILDING_INTACT_COLUMNS) {
+        addKey(row, column, 1);
+      }
+      for (const column of BUILDING_DAMAGED_COLUMNS) {
+        addKey(row, column, 1);
+      }
+      for (const column of BUILDING_RUIN_COLUMNS) {
+        addKey(row, column, 2);
+      }
+      if (category === 'urban_ruins') {
+        for (const column of BUILDING_RUIN_COLUMNS) {
+          addKey(row, column, 1);
+        }
+      }
+    } else {
+      for (const column of BUILDING_INTACT_COLUMNS) {
+        addKey(row, column, 1);
+      }
+      for (const column of BUILDING_DAMAGED_COLUMNS) {
+        addKey(row, column, 2);
+      }
+      for (const column of BUILDING_RUIN_COLUMNS) {
+        addKey(row, column, 3);
+      }
+      if (category === 'urban_ruins') {
+        for (const column of BUILDING_RUIN_COLUMNS) {
+          addKey(row, column, 1);
+        }
       }
     }
   }
