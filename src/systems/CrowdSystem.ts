@@ -18,13 +18,13 @@ const MIN_SECONDARY_ENTITIES = 15;
 const MAX_SECONDARY_ENTITIES = 30;
 const MIN_WORLD_COORD = 48;
 const MAX_WORLD_COORD = 2352;
-const SHOT_PANIC_RADIUS = 430;
-const VEHICLE_PANIC_RADIUS = 240;
-const FIRE_PANIC_RADIUS = 190;
+const SHOT_PANIC_RADIUS = 340;
+const VEHICLE_PANIC_RADIUS = 190;
+const FIRE_PANIC_RADIUS = 150;
 const THREAT_SCAN_INTERVAL_MS = 150;
-const WANDERING_ACCELERATION = 110;
-const PANIC_ACCELERATION = 430;
-const RECOVERING_ACCELERATION = 160;
+const WANDERING_ACCELERATION = 90;
+const PANIC_ACCELERATION = 300;
+const RECOVERING_ACCELERATION = 130;
 const PANIC_PHRASES = ['¡FUEGO!', '¡CORRAN!', '¡AYUDA!', '¡PELIGRO!'] as const;
 
 export interface CrowdFireEffectPoint {
@@ -284,6 +284,27 @@ export class CrowdSystem {
 
       this.updateSteering(entity, time);
 
+      // Separación suave: evita que varios civiles se apelotonen en el
+      // mismo punto al huir hacia metas parecidas.
+      let separationX = 0;
+      let separationY = 0;
+      for (const other of this.entities) {
+        if (other === entity) continue;
+        const dx = sprite.x - other.sprite.x;
+        const dy = sprite.y - other.sprite.y;
+        const distanceSq = dx * dx + dy * dy;
+        if (distanceSq > 0.001 && distanceSq < 64 * 64) {
+          const distance = Math.sqrt(distanceSq);
+          const weight = 1 - distance / 64;
+          separationX += (dx / distance) * weight;
+          separationY += (dy / distance) * weight;
+        }
+      }
+      if (separationX !== 0 || separationY !== 0) {
+        entity.direction.x += separationX * 0.55;
+        entity.direction.y += separationY * 0.55;
+      }
+
       // Rebote en los límites del mapa.
       if (sprite.x <= MIN_WORLD_COORD) entity.direction.x = Math.abs(entity.direction.x);
       if (sprite.x >= MAX_WORLD_COORD) entity.direction.x = -Math.abs(entity.direction.x);
@@ -343,7 +364,7 @@ export class CrowdSystem {
       entity.dust.setPosition(sprite.x, sprite.y + 2);
       entity.dust.setDepth(sprite.y - 0.02);
       entity.dust.emitting =
-        entity.state === 'panicked' && entity.velocity.length() > 150;
+        entity.state === 'panicked' && entity.velocity.length() > 95;
 
       // Postura de sprint: leve compresión vertical sin rotar el sprite.
       const postureTarget = entity.state === 'panicked' ? 1 : 0;
@@ -368,12 +389,12 @@ export class CrowdSystem {
       const currentSpeed = entity.velocity.length();
       if (entity.state === 'panicked') {
         sprite.anims.timeScale = Phaser.Math.Clamp(
-          1.5 + currentSpeed / 650,
-          1.6,
-          2.05,
+          1.05 + currentSpeed / 520,
+          1.15,
+          1.45,
         );
       } else {
-        sprite.anims.timeScale = Phaser.Math.Clamp(currentSpeed / 34, 0.75, 1.05);
+        sprite.anims.timeScale = Phaser.Math.Clamp(currentSpeed / 34, 0.65, 0.95);
       }
     }
   }
@@ -403,6 +424,10 @@ export class CrowdSystem {
       MAX_SECONDARY_ENTITIES,
     );
 
+    const sectorIndexes = Phaser.Utils.Array.Shuffle(
+      Array.from({ length: 25 }, (_, index) => index),
+    );
+
     for (let i = 0; i < count; i += 1) {
       const row =
         Math.random() < 0.75
@@ -414,7 +439,8 @@ export class CrowdSystem {
         continue;
       }
 
-      const position = this.findSpawnPosition();
+      const sector = sectorIndexes[i % sectorIndexes.length]!;
+      const position = this.findSpawnPosition(sector % 5, Math.floor(sector / 5));
       const targetHeight = row < CROWD_CIVILIAN_ROW_COUNT ? 32 : 19;
       const sprite = this.scene.physics.add.sprite(position.x, position.y, key);
       this.group.add(sprite);
@@ -483,12 +509,12 @@ export class CrowdSystem {
 
       const baseSpeed =
         row < CROWD_CIVILIAN_ROW_COUNT
-          ? Phaser.Math.FloatBetween(30, 42)
-          : Phaser.Math.FloatBetween(40, 56);
+          ? Phaser.Math.FloatBetween(20, 30)
+          : Phaser.Math.FloatBetween(30, 44);
       const panicSpeed =
         row < CROWD_CIVILIAN_ROW_COUNT
-          ? Phaser.Math.FloatBetween(185, 245)
-          : Phaser.Math.FloatBetween(260, 320);
+          ? Phaser.Math.FloatBetween(95, 135)
+          : Phaser.Math.FloatBetween(150, 195);
 
       const entity: CrowdEntity = {
         sprite,
@@ -529,13 +555,23 @@ export class CrowdSystem {
     }
   }
 
-  private findSpawnPosition(): { x: number; y: number } {
+  private findSpawnPosition(
+    sectorX: number,
+    sectorY: number,
+  ): { x: number; y: number } {
     let position = { x: 450, y: 450 };
+    const sectorSize = 480;
 
     for (let attempt = 0; attempt < 12; attempt += 1) {
       const preferred = {
-        x: Phaser.Math.Between(MIN_WORLD_COORD + 32, MAX_WORLD_COORD - 32),
-        y: Phaser.Math.Between(MIN_WORLD_COORD + 32, MAX_WORLD_COORD - 32),
+        x: Phaser.Math.Between(
+          sectorX * sectorSize + 70,
+          sectorX * sectorSize + sectorSize - 70,
+        ),
+        y: Phaser.Math.Between(
+          sectorY * sectorSize + 70,
+          sectorY * sectorSize + sectorSize - 70,
+        ),
       };
       position = this.findOpenPosition
         ? this.findOpenPosition(preferred, 30)
@@ -555,7 +591,7 @@ export class CrowdSystem {
             position.y,
             entity.sprite.x,
             entity.sprite.y,
-          ) < 34,
+          ) < 64,
       );
       if (!nearPlayer && !nearExisting) {
         break;
@@ -612,7 +648,7 @@ export class CrowdSystem {
       threats.push({
         x: this.lastImpactX,
         y: this.lastImpactY,
-        radius: 320,
+        radius: 240,
       });
     }
 
@@ -661,7 +697,7 @@ export class CrowdSystem {
       const wasPanicked = entity.state === 'panicked';
       entity.state = 'panicked';
       entity.lastThreatAt = now;
-      entity.calmAt = now + Phaser.Math.Between(2200, 4200);
+      entity.calmAt = now + Phaser.Math.Between(1800, 3200);
       if (!wasPanicked) {
         this.showPanicIndicator(entity, now);
       } else {
@@ -728,9 +764,11 @@ export class CrowdSystem {
     }
 
     const awayAngle = Math.atan2(awayY, awayX);
-    for (let attempt = 0; attempt < 8; attempt += 1) {
-      const angle = awayAngle + Phaser.Math.FloatBetween(-0.75, 0.75);
-      const distance = Phaser.Math.FloatBetween(320, 620);
+    let best: { x: number; y: number } | null = null;
+    let bestScore = -Infinity;
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const angle = awayAngle + Phaser.Math.FloatBetween(-1, 1);
+      const distance = Phaser.Math.FloatBetween(260, 480);
       const preferred = {
         x: sprite.x + Math.cos(angle) * distance,
         y: sprite.y + Math.sin(angle) * distance,
@@ -738,19 +776,50 @@ export class CrowdSystem {
       const candidate = this.findOpenPosition
         ? this.findOpenPosition(preferred, 26)
         : preferred;
-      if (
-        Phaser.Math.Distance.Between(
+      const selfDistance = Phaser.Math.Distance.Between(
+        candidate.x,
+        candidate.y,
+        sprite.x,
+        sprite.y,
+      );
+      if (selfDistance < 180) {
+        continue;
+      }
+
+      let score = selfDistance * 0.35;
+      for (const other of this.entities) {
+        if (other === entity) continue;
+        const otherDistance = Phaser.Math.Distance.Between(
           candidate.x,
           candidate.y,
-          sprite.x,
-          sprite.y,
-        ) > 210
-      ) {
-        entity.escapeTargetX = candidate.x;
-        entity.escapeTargetY = candidate.y;
-        entity.escapeTargetUntil = now + Phaser.Math.Between(2800, 4200);
-        return;
+          other.sprite.x,
+          other.sprite.y,
+        );
+        if (otherDistance < 120) {
+          score -= (120 - otherDistance) * 1.6;
+        }
+        if (other.escapeTargetX !== null && other.escapeTargetY !== null) {
+          const targetDistance = Phaser.Math.Distance.Between(
+            candidate.x,
+            candidate.y,
+            other.escapeTargetX,
+            other.escapeTargetY,
+          );
+          if (targetDistance < 140) {
+            score -= (140 - targetDistance) * 1.2;
+          }
+        }
       }
+      if (score > bestScore) {
+        bestScore = score;
+        best = candidate;
+      }
+    }
+    if (best) {
+      entity.escapeTargetX = best.x;
+      entity.escapeTargetY = best.y;
+      entity.escapeTargetUntil = now + Phaser.Math.Between(2800, 4200);
+      return;
     }
 
     const fallback = this.findOpenPosition
