@@ -810,7 +810,9 @@ export class StreetActionScene extends Phaser.Scene {
     if (this.player.isShieldActive(now)) {
       const halfArc = Math.PI / 3;
       const facing =
-        origin === this.player ? this.player.aimAngle : origin.rotation;
+        origin === this.player
+          ? this.player.aimAngle
+          : this.vehicleSystem.headingAngle;
       const start = facing - halfArc;
       const end = facing + halfArc;
 

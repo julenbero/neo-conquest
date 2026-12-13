@@ -73,6 +73,8 @@ export class VehicleSystem {
   private readonly keys: VehicleKeys;
   private driving = false;
   private lastToggleAt = -Infinity;
+  /** Rumbo real de conducción; la imagen 2.5D no lo rota, solo se voltea. */
+  private heading = 0;
   private nitroUntil = 0;
   private nitroTrailAccumulator = 0;
   private hp = VEHICLE_MAX_HP;
@@ -163,6 +165,14 @@ export class VehicleSystem {
   }
 
   /**
+   * Rumbo real de conducción en radianes. La imagen 2.5D se mantiene vertical
+   * y solo se voltea, pero las armas y efectos usan este ángulo.
+   */
+  get headingAngle(): number {
+    return this.heading;
+  }
+
+  /**
    * Velocidad actual del vehículo en píxeles por segundo. Usa `Body.speed`,
    * que conserva la magnitud previa a la separación durante una colisión.
    */
@@ -241,7 +251,18 @@ export class VehicleSystem {
 
     // Y-sorting 2.5D y efectos de avería con poca vida.
     this.vehicle.setDepth(this.vehicle.y);
+    this.updateVehicleFacing();
     this.updateDamageEffects(delta);
+  }
+
+  /**
+   * Vista 2.5D: el vehículo nunca gira en ángulo completo (evita quedar boca
+   * abajo). Mantiene la postura vertical y solo se voltea en horizontal según
+   * el rumbo. La velocidad y el cuerpo físico siguen usando `heading`.
+   */
+  private updateVehicleFacing(): void {
+    this.vehicle.setRotation(0);
+    this.vehicle.setFlipX(Math.cos(this.heading) < 0);
   }
 
   /** Humo y llamas cuando la integridad del vehículo es baja. */
@@ -269,7 +290,7 @@ export class VehicleSystem {
   }
 
   private spawnFire(): void {
-    const angle = this.vehicle.rotation;
+    const angle = this.heading;
     const x =
       this.vehicle.x - Math.cos(angle) * 14 + Phaser.Math.Between(-5, 5);
     const y =
@@ -296,7 +317,7 @@ export class VehicleSystem {
   }
 
   private spawnSmoke(): void {
-    const angle = this.vehicle.rotation;
+    const angle = this.heading;
     const x =
       this.vehicle.x - Math.cos(angle) * 10 + Phaser.Math.Between(-6, 6);
     const y =
@@ -341,7 +362,7 @@ export class VehicleSystem {
         0x22d3ee,
         0.3,
       )
-      .setRotation(this.vehicle.rotation)
+      .setRotation(this.heading)
       .setDepth(7)
       .setBlendMode(Phaser.BlendModes.ADD);
 
@@ -464,7 +485,7 @@ export class VehicleSystem {
 
   private exitVehicle(now: number): void {
     const bounds = this.scene.physics.world.bounds;
-    const exitAngle = this.vehicle.rotation + Math.PI / 2;
+    const exitAngle = this.heading + Math.PI / 2;
     const exitX = Phaser.Math.Clamp(
       this.vehicle.x + Math.cos(exitAngle) * EXIT_OFFSET,
       bounds.left + 18,
@@ -510,7 +531,7 @@ export class VehicleSystem {
 
     body.setMaxVelocity(maxForwardSpeed, maxForwardSpeed);
 
-    const rotation = this.vehicle.rotation;
+    const rotation = this.heading;
     const forwardX = Math.cos(rotation);
     const forwardY = Math.sin(rotation);
     const forwardSpeed =
@@ -549,14 +570,14 @@ export class VehicleSystem {
       const agility = 0.3 + 0.7 * speedRatio;
       const direction = forwardSpeed >= 0 ? 1 : -1;
 
-      this.vehicle.rotation +=
+      this.heading +=
         steer * MAX_TURN_RATE * agility * direction * deltaSeconds;
     }
 
     // Descompone la velocidad en avance y derrape lateral, y amortigua el
     // componente lateral para que el coche derrape de forma controlada.
-    const newForwardX = Math.cos(this.vehicle.rotation);
-    const newForwardY = Math.sin(this.vehicle.rotation);
+    const newForwardX = Math.cos(this.heading);
+    const newForwardY = Math.sin(this.heading);
     const rightX = -newForwardY;
     const rightY = newForwardX;
 
