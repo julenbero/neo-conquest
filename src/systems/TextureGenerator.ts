@@ -86,9 +86,18 @@ export interface RunnerPoseLayout {
 }
 
 /**
- * Celdas de `runner_grid.png` (2688x1512) por runner. Cada fila es un runner
- * (Rex, Val, Kai y Chip) y cada entrada es una pose: reposo, fotogramas de
- * carrera, disparo, impacto y habilidad/dash. Ajusta estas coordenadas o
+ * Mapeo explícito por runner de las celdas de `runner_grid.png` (2688x1512).
+ * Cada fila es un runner (rex, val, kai, chip) y cada estado tiene su región:
+ * - idle: pose base (reposo), por ejemplo rex en (94, 134).
+ * - run[] (>= 2 frames): ciclo de caminata/carrera (move).
+ * - fire: pose de disparo frontal/lateral con la arma apuntando hacia
+ *   adelante (nunca vista de espalda ni recorte desplazado).
+ * - hit: pose de daño/retroceso.
+ * - skill: pose de habilidad/dash/escudo.
+ * Las regiones se recortan a texturas individuales (base + run1..n + fire +
+ * hit + skill por runner) y cada sprite base mira a la derecha en la hoja
+ * original; el espejado horizontal (setFlipX en PlayerController) se
+ * controla con facingSign (dirX < 0 -> flipX). Ajusta estas coordenadas o
  * intercambia columnas si cambia la ilustración.
  */
 export const RUNNER_GRID_LAYOUT: Readonly<Record<string, RunnerPoseLayout>> = {

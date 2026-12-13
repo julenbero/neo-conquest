@@ -25,6 +25,10 @@ const TURN_SPEED = 10;
 /** Componente horizontal mínima para decidir el espejado del runner. */
 const FLIP_DEAD_ZONE = 0.15;
 
+/** Distancia mínima (px²) entre el runner y el puntero para considerar
+ * que hay un objetivo de apuntado activo. */
+const AIM_EPSILON = 4;
+
 /** Color neón distintivo de cada runner (mismo orden que squad.json). */
 const RUNNER_COLORS = [0x22d3ee, 0xff2bd6, 0xa855f7, 0x22c55e];
 
@@ -49,6 +53,9 @@ const POSE_DURATION_MS = {
 
 /** Pose temporal que se superpone al ciclo de carrera. */
 export type RunnerPose = keyof typeof POSE_DURATION_MS;
+
+/** Estado explícito del runner en vista cenital 2.5D. */
+export type RunnerStateName = 'idle' | 'move' | 'fire' | 'hit' | 'skill';
 
 /** Valores de reserva si squad.json no define una habilidad válida. */
 const DEFAULT_ABILITY: RunnerAbility = {
@@ -230,9 +237,12 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
   private sprintUntil = 0;
   private currentAimAngle = 0;
   private currentTextureKey: string;
-  private runDistance = 0;
-  private poseUntil = 0;
-  private activePose: RunnerPose | null = null;
+  private moveAnimTimerMs = 0;
+  private fireTimerMs = 0;
+  private hitTimerMs = 0;
+  private skillTimerMs = 0;
+  private facingSign = 1;
+  private lastDirX = 1;
 
   constructor(scene: Phaser.Scene, x: number, y: number) {
     super(scene, x, y, loadRunnerProfiles()[0]!.textureKey);
@@ -446,8 +456,10 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
     this.moveSpeed = profile.moveSpeed;
     this.setTexture(profile.textureKey);
     this.currentTextureKey = profile.textureKey;
-    this.runDistance = 0;
-    this.activePose = null;
+    this.moveAnimTimerMs = 0;
+    this.fireTimerMs = 0;
+    this.hitTimerMs = 0;
+    this.skillTimerMs = 0;
     applyRunnerSpriteSize(this, profile.textureKey);
 
     // Los efectos temporales pertenecen al runner que los activó.
@@ -463,7 +475,9 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
 
     if (!enabled) {
       this.setVelocity(0, 0);
-      this.activePose = null;
+      this.fireTimerMs = 0;
+      this.hitTimerMs = 0;
+      this.skillTimerMs = 0;
     }
   }
 
@@ -502,46 +516,84 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
       return;
     }
 
+    // (a) Actualizar los temporizadores de las poses temporales.
+    this.fireTimerMs = Math.max(0, this.fireTimerMs - delta);
+    this.hitTimerMs = Math.max(0, this.hitTimerMs - delta);
+    this.skillTimerMs = Math.max(0, this.skillTimerMs - delta);
+
+    // (b) Dirección de apuntado/movimiento y facingSign.
     this.updateMovement();
-    this.updatePose(delta);
-    this.updateRotation(delta);
+    this.updateDirection(delta);
+
+    // Vista 2.5D: sin rotación que deje al runner de cabeza.
+    this.setRotation(0);
+
+    // (c) Estado activo con prioridad.
+    const state = this.resolveState();
+
+    // (d) Textura/frame según el estado; setFlipX una sola vez.
+    this.applyStateTexture(state, delta);
+    this.setFlipX(this.facingSign < 0);
   }
 
   /**
-   * Elige la textura del runner: pose temporal (disparo, impacto o
-   * habilidad) > ciclo de carrera según la velocidad real > reposo.
-   * La fase de carrera se acumula con la distancia recorrida, así que no se
-   * reinicia en cada frame de `update()`.
+   * Estado activo con prioridad: hit > skill > fire > move > idle.
    */
-  private updatePose(delta: number): void {
-    const baseKey = this.activeProfile.textureKey;
-    const now = this.scene.time.now;
-
-    if (this.activePose && now < this.poseUntil) {
-      this.applyPoseTexture(this.poseTextureKey(baseKey, this.activePose));
-      return;
+  private resolveState(): RunnerStateName {
+    if (this.hitTimerMs > 0) {
+      return 'hit';
     }
-
-    this.activePose = null;
-
+    if (this.skillTimerMs > 0) {
+      return 'skill';
+    }
+    if (this.fireTimerMs > 0) {
+      return 'fire';
+    }
     const body = this.body as Phaser.Physics.Arcade.Body | null;
-    const speed = body ? body.speed : 0;
-
-    if (speed > RUN_ANIMATION_MIN_SPEED) {
-      // La cadencia depende de la velocidad real y de la distancia recorrida.
-      this.runDistance += speed * (Math.min(delta, 50) / 1000);
-      const frameCount = this.runFrameCount(baseKey);
-      if (frameCount > 0) {
-        const frame =
-          Math.floor(this.runDistance / RUN_ANIMATION_STEP) % frameCount;
-        this.applyPoseTexture(runnerRunTextureKey(baseKey, frame));
-        return;
-      }
-    } else {
-      this.runDistance = 0;
+    if (body && body.speed > RUN_ANIMATION_MIN_SPEED) {
+      return 'move';
     }
+    return 'idle';
+  }
 
-    this.applyPoseTexture(baseKey);
+  /**
+   * Aplica la textura/frame del estado activo. En 'move' la animación avanza
+   * con moveAnimTimerMs (acumulado escalado por la velocidad real) y el frame
+   * cambia solo al superar el intervalo del paso.
+   */
+  private applyStateTexture(state: RunnerStateName, delta: number): void {
+    const baseKey = this.activeProfile.textureKey;
+    switch (state) {
+      case 'fire':
+        this.applyPoseTexture(runnerFireTextureKey(baseKey));
+        break;
+      case 'hit':
+        this.applyPoseTexture(runnerHitTextureKey(baseKey));
+        break;
+      case 'skill':
+        this.applyPoseTexture(runnerSkillTextureKey(baseKey));
+        break;
+      case 'move': {
+        const body = this.body as Phaser.Physics.Arcade.Body | null;
+        const speed = body ? body.speed : 0;
+        if (speed > RUN_ANIMATION_MIN_SPEED) {
+          this.moveAnimTimerMs += delta * (speed / 1000);
+        }
+        const frameCount = this.runFrameCount(baseKey);
+        if (frameCount > 0) {
+          const frame =
+            Math.floor(this.moveAnimTimerMs / RUN_ANIMATION_STEP) % frameCount;
+          this.applyPoseTexture(runnerRunTextureKey(baseKey, frame));
+        } else {
+          this.applyPoseTexture(baseKey);
+        }
+        break;
+      }
+      case 'idle':
+      default:
+        this.applyPoseTexture(baseKey);
+        break;
+    }
   }
 
   /** Número de fotogramas de carrera extraídos para un runner. */
@@ -553,31 +605,24 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
     return count;
   }
 
-  private poseTextureKey(baseKey: string, pose: RunnerPose): string {
-    switch (pose) {
-      case 'fire':
-        return runnerFireTextureKey(baseKey);
-      case 'hit':
-        return runnerHitTextureKey(baseKey);
-      case 'skill':
-      default:
-        return runnerSkillTextureKey(baseKey);
-    }
-  }
-
   /**
-   * Muestra una pose temporal (disparo, impacto o habilidad) con prioridad
-   * sobre el ciclo de carrera. Si la textura no existe, no cambia nada.
+   * Muestra una pose temporal con prioridad sobre el ciclo de carrera.
+   * Los temporizadores se consumen en update().
    */
   playPose(
     pose: RunnerPose,
     durationMs: number = POSE_DURATION_MS[pose],
   ): void {
-    this.activePose = pose;
-    this.poseUntil = this.scene.time.now + durationMs;
+    if (pose === 'fire') {
+      this.fireTimerMs = durationMs;
+    } else if (pose === 'hit') {
+      this.hitTimerMs = durationMs;
+    } else {
+      this.skillTimerMs = durationMs;
+    }
   }
 
-  /** Cambia de textura solo si existe y aún no está activa. */
+  /** Cambia la textura solo si existe y aún no está activa. */
   private applyPoseTexture(key: string): void {
     if (key === this.currentTextureKey || !this.scene.textures.exists(key)) {
       return;
@@ -610,7 +655,14 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
     }
   }
 
-  private updateRotation(delta: number): void {
+  /**
+   * Actualiza el ángulo de apuntado (suavizado) y la dirección unificada:
+   * si el puntero está lejos del runner, la dirección es el vector hacia
+   * el objetivo (mismo ángulo que aimAngle); si no hay apuntado activo pero
+   * hay movimiento, usa la dirección normalizada de movimiento; si no hay
+   * ninguno, conserva la última dirección.
+   */
+  private updateDirection(delta: number): void {
     const pointer = this.scene.input.activePointer;
     pointer.updateWorldPoint(this.scene.cameras.main);
 
@@ -628,27 +680,22 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
       maxStep,
     );
 
-    // Vista 2.5D: nada de giros de 360° que dejen al runner de cabeza.
-    // Conserva su postura vertical y solo mira a izquierda o derecha.
-    this.setRotation(0);
+    const dx = pointer.worldX - this.x;
+    const dy = pointer.worldY - this.y;
+    if (dx * dx + dy * dy > AIM_EPSILON) {
+      const len = Math.hypot(dx, dy);
+      this.lastDirX = dx / len;
+    } else if (this.moveDirection.lengthSq() > 0) {
+      const len = this.moveDirection.length();
+      this.lastDirX = this.moveDirection.x / len;
+    }
 
-    // Dirección horizontal de apuntado. Si apunta casi recto arriba o abajo
-    // (sin componente horizontal), se usa la dirección de movimiento para no
-    // parpadear en el límite ±90°. Si tampoco se mueve, conserva la última.
-    // Durante una pose temporal (disparo, impacto, habilidad) la orientación
-    // sigue la dirección de apuntado (dirección de disparo); el movimiento
-    // no pisa el flip mientras dure la pose.
-    const inTemporaryPose =
-      this.activePose !== null && this.scene.time.now < this.poseUntil;
-    const aimDirX = Math.cos(this.currentAimAngle);
-    const horizontal =
-      Math.abs(aimDirX) > FLIP_DEAD_ZONE
-        ? aimDirX
-        : inTemporaryPose
-          ? aimDirX
-          : this.moveDirection.x;
-    if (Math.abs(horizontal) > FLIP_DEAD_ZONE) {
-      this.setFlipX(horizontal < 0);
+    // facingSign: -1 izquierda, +1 derecha; conserva el último si la
+    // dirección no tiene componente horizontal.
+    if (this.lastDirX < -FLIP_DEAD_ZONE) {
+      this.facingSign = -1;
+    } else if (this.lastDirX > FLIP_DEAD_ZONE) {
+      this.facingSign = 1;
     }
   }
 }
