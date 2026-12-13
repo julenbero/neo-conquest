@@ -10,6 +10,8 @@ import {
   PROP_TEXTURE_KEYS,
   TextureGenerator,
   VEHICLE_TEXTURE_KEYS,
+  getBuildingTexturePool,
+  getGridSpriteBounds,
   preloadExternalSprites,
 } from '../systems/TextureGenerator';
 import { HudOverlay } from '../ui/HudOverlay';
@@ -280,6 +282,8 @@ export class StreetActionScene extends Phaser.Scene {
   private resolutionNotice!: Phaser.GameObjects.Text;
   private resolutionNoticeBack!: Phaser.GameObjects.Rectangle;
   private movementDebugText!: Phaser.GameObjects.Text;
+  private buildingTexturePool: string[] = [];
+  private lastBuildingTextureKey: string | null = null;
 
   constructor() {
     super({ key: 'StreetActionScene' });
@@ -1104,6 +1108,15 @@ export class StreetActionScene extends Phaser.Scene {
 
   /** Recorre la cuadrícula y genera una variante de manzana en cada celda. */
   private createCityBlocks(): void {
+    // Pool por distrito: intactas (0-8) y, solo en una incursión/en disputa,
+    // también la dañada (9). Se filtra por texturas realmente extraídas.
+    this.buildingTexturePool = getBuildingTexturePool(
+      this.incursionData?.districtId,
+      this.incursionData?.districtName,
+      Boolean(this.incursionData),
+    ).filter((key) => this.textures.exists(key));
+    this.lastBuildingTextureKey = null;
+
     for (let row = 0; row < CITY_GRID; row++) {
       for (let col = 0; col < CITY_GRID; col++) {
         const centerX = BLOCK_PITCH / 2 + col * BLOCK_PITCH;
@@ -1240,8 +1253,31 @@ export class StreetActionScene extends Phaser.Scene {
   }
 
   /**
-   * Añade un edificio con cuerpo físico estático, azotea detallada y una
-   * fachada frontal en 2.5D con ventanas iluminadas y letrero neón.
+   * Selecciona una variante ilustrada al azar del pool del distrito, sin
+   * repetir la anterior si hay al menos dos candidatos.
+   */
+  private pickBuildingTextureKey(): string | null {
+    if (this.buildingTexturePool.length === 0) {
+      return null;
+    }
+
+    const candidates =
+      this.buildingTexturePool.length > 1
+        ? this.buildingTexturePool.filter(
+            (candidate) => candidate !== this.lastBuildingTextureKey,
+          )
+        : this.buildingTexturePool;
+    const key = Phaser.Utils.Array.GetRandom(candidates);
+
+    this.lastBuildingTextureKey = key;
+    return key;
+  }
+
+  /**
+   * Añade un edificio con colisión en su huella. Si hay una textura ilustrada
+   * disponible en el pool del distrito, dibuja el sprite 2.5D anclado en la
+   * base, con escala proporcional y profundidad según esa base; si no, usa
+   * el respaldo procedural (azotea, fachada y letrero neón).
    */
   private addBuilding(
     x: number,
@@ -1250,21 +1286,45 @@ export class StreetActionScene extends Phaser.Scene {
     height: number,
     color: number,
   ): void {
-    // Halo neón exterior (solo visual).
+    const baseY = y + height / 2;
+    const textureKey = this.pickBuildingTextureKey();
+
+    // La colisión siempre ocupa la huella de la manzana.
+    const building = this.add
+      .rectangle(x, y, width, height, 0x0d1524, textureKey ? 0 : 1)
+      .setDepth(textureKey ? baseY - 0.01 : 2);
+    if (!textureKey) {
+      building.setStrokeStyle(2, color, 0.92);
+    }
+    this.buildings.add(building);
+
+    if (textureKey) {
+      const frame = this.textures.get(textureKey).get();
+      const bounds = getGridSpriteBounds(textureKey);
+      const sourceWidth = bounds?.width ?? frame.width;
+      const sourceHeight = bounds?.height ?? frame.height;
+      // Escala proporcional a la huella, con tope de altura para que las
+      // torres altas no invadan en exceso el espacio vertical.
+      const maxHeight = Math.min(300, Math.max(170, height * 1.5));
+      const scale = Math.min(
+        width / sourceWidth,
+        maxHeight / sourceHeight,
+      );
+      this.add
+        .image(x, baseY, textureKey)
+        .setOrigin(0.5, 1)
+        .setRotation(0)
+        .setScale(scale)
+        .setDepth(baseY);
+      return;
+    }
+
+    // Respaldo procedural cuando la rejilla no está disponible.
     this.add
       .rectangle(x, y, width + 14, height + 14, color, 0.07)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setDepth(1);
 
-    // Edificio sólido con colisión.
-    const building = this.add
-      .rectangle(x, y, width, height, 0x0d1524, 1)
-      .setStrokeStyle(2, color, 0.92)
-      .setDepth(2);
-
-    this.buildings.add(building);
-
-    // Volumen interior y tira de luz en la azotea.
     this.add
       .rectangle(
         x,
@@ -1291,7 +1351,7 @@ export class StreetActionScene extends Phaser.Scene {
       .setBlendMode(Phaser.BlendModes.ADD)
       .setDepth(4);
 
-    this.addBuildingFacade(x, y + height / 2, width, color);
+    this.addBuildingFacade(x, baseY, width, color);
     this.addRooftopDetails(x, y, width, height, color);
   }
 

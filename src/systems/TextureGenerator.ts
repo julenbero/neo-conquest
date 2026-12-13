@@ -268,9 +268,14 @@ export const VEHICLE_GRID_REGIONS: Readonly<Record<string, SpriteRegion>> = {
 };
 
 /**
- * Regiones de `building_grid.png`: cada fila (0-3) agrupa sus variantes
- * de columna (building_<fila>_<col>). Ajusta aquí las coordenadas si
- * cambia la ilustración.
+ * Regiones de `building_grid.png` (4 filas × 10 columnas).
+ * Cada fila es una categoría de edificio y cada columna una variante:
+ * - fila 0 `ramen`: puesto/local de ramen con toldo y faroles.
+ * - fila 1 `diner`: diner/local neón con franjas luminosas y antenas.
+ * - fila 2 `tower`: torre corporativa/nexus con ventanales y proyector.
+ * - fila 3 `bunker`: estructura/búnker táctico con radar y puerta blindada.
+ * Columnas 0-8: variantes intactas; columna 9: variante dañada/desgastada.
+ * Ajusta aquí las coordenadas si cambia la ilustración.
  */
 export const BUILDING_GRID_REGIONS: Readonly<Record<string, SpriteRegion>> = {
   ['building_0_0']: { x: 69, y: 90, width: 222, height: 266 },
@@ -314,6 +319,118 @@ export const BUILDING_GRID_REGIONS: Readonly<Record<string, SpriteRegion>> = {
   ['building_3_8']: { x: 2132, y: 1196, width: 232, height: 246 },
   ['building_3_9']: { x: 2403, y: 1175, width: 214, height: 272 },
 };
+
+/** Categoría de edificio correspondiente a cada fila de la rejilla. */
+export const BUILDING_CATEGORY_BY_ROW = [
+  'ramen',
+  'diner',
+  'tower',
+  'bunker',
+] as const;
+
+export type BuildingCategory =
+  (typeof BUILDING_CATEGORY_BY_ROW)[number];
+
+/** Columnas intactas de `building_grid.png` (0-8). */
+export const BUILDING_INTACT_COLUMNS = [0, 1, 2, 3, 4, 5, 6, 7, 8] as const;
+
+/** Columna de la variante dañada/desgastada de `building_grid.png`. */
+export const BUILDING_DAMAGED_COLUMN = 9;
+
+/**
+ * Mapeo explícito de los distritos reales del juego a categorías permitidas.
+ * Los distritos no listados se resuelven por palabras clave de id/nombre.
+ */
+export const DISTRICT_BUILDING_CATEGORIES: Readonly<
+  Record<string, readonly BuildingCategory[]>
+> = {
+  d01_slums: ['ramen', 'diner'],
+  d02_industrial: ['bunker', 'tower'],
+  d03_port: ['bunker', 'tower'],
+  d04_market: ['ramen', 'diner'],
+  d05_core: ['tower', 'diner'],
+  d06_cyberhub: ['tower', 'diner'],
+  d07_financial: ['tower', 'diner'],
+};
+
+/** Normaliza un id/nombre para comparar palabras clave sin acentos. */
+function normalizeDistrictText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+/**
+ * Categorías de edificio para un distrito: primero el mapeo por id y, si no
+ * existe, por palabras clave de comida/ocio, corporativo o industrial.
+ */
+export function getBuildingCategoriesForDistrict(
+  districtId?: string,
+  districtName?: string,
+): readonly BuildingCategory[] {
+  const byId = districtId
+    ? DISTRICT_BUILDING_CATEGORIES[districtId]
+    : undefined;
+  if (byId) {
+    return byId;
+  }
+
+  const text = normalizeDistrictText(`${districtId ?? ''} ${districtName ?? ''}`);
+
+  if (
+    /(ramen|diner|market|mercado|comida|ocio|slum|bajos|neon)/.test(text)
+  ) {
+    return ['ramen', 'diner'];
+  }
+  if (
+    /(corporate|corp|nexus|downtown|financial|financiero|cyberhub|core|nodo|torre|centro)/.test(
+      text,
+    )
+  ) {
+    return ['tower', 'diner'];
+  }
+  if (
+    /(industrial|fundicion|port|puerto|bunker|tactical|tactico|fortific|tower)/.test(
+      text,
+    )
+  ) {
+    return ['bunker', 'tower'];
+  }
+
+  return BUILDING_CATEGORY_BY_ROW;
+}
+
+/**
+ * Claves de `BUILDING_GRID_REGIONS` disponibles para un distrito. Las
+ * columnas intactas (0-8) siempre están; la dañada (9) solo si el distrito
+ * está marcado como dañado/en combate/en disputa.
+ */
+export function getBuildingTexturePool(
+  districtId?: string,
+  districtName?: string,
+  damaged = false,
+): readonly string[] {
+  const categories = getBuildingCategoriesForDistrict(districtId, districtName);
+  const columns: readonly number[] = damaged
+    ? [...BUILDING_INTACT_COLUMNS, BUILDING_DAMAGED_COLUMN]
+    : BUILDING_INTACT_COLUMNS;
+  const pool: string[] = [];
+
+  for (const [row, category] of BUILDING_CATEGORY_BY_ROW.entries()) {
+    if (!categories.includes(category)) {
+      continue;
+    }
+    for (const column of columns) {
+      const key = `building_${row}_${column}`;
+      if (key in BUILDING_GRID_REGIONS) {
+        pool.push(key);
+      }
+    }
+  }
+
+  return pool;
+}
 
 /**
  * Distancia de color máxima (canales RGB) para considerar que un píxel del
