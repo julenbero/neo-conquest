@@ -418,7 +418,7 @@ export class StreetActionScene extends Phaser.Scene {
 
     // Debug: teclas de movimiento presionadas (runner y vehículo, si conduce).
     this.movementDebugText = this.add
-      .text(16, 16, '', {
+      .text(16, 120, '', {
         fontFamily: 'monospace',
         fontSize: '18px',
         color: '#facc15',
