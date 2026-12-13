@@ -15,9 +15,6 @@ const MAX_FORWARD_SPEED = 420;
 const MAX_REVERSE_SPEED = MAX_FORWARD_SPEED;
 
 
-/** Giro máximo en radianes por segundo a velocidad punta. */
-const MAX_TURN_RATE = Phaser.Math.DegToRad(170);
-
 /** Amortiguación lateral: más alto = más agarre y menos derrape. */
 const LATERAL_GRIP = 6;
 
@@ -598,14 +595,10 @@ export class VehicleSystem {
       const len = Math.hypot(dx, dy);
       const dirX = dx / len;
       const dirY = dy / len;
-      // Convergir heading hacia la dirección de las teclas.
-      let diff = Math.atan2(dy, dx) - this.heading;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      const maxStep = MAX_TURN_RATE * deltaSeconds;
-      if (Math.abs(diff) > maxStep) {
-        this.heading += Math.sign(diff) * maxStep;
-      }
+      // Fijar heading en la dirección de las teclas para que el sprite
+      // direccional (sectores de 45°) coincida con el movimiento al
+      // instante (setRotation(0) se mantiene, solo se voltea con flipX).
+      this.heading = Math.atan2(dy, dx);
       // Velocidad máxima en esa dirección (sin derrape que frene el giro).
       body.setVelocity(dirX * maxSpeed, dirY * maxSpeed);
     }
