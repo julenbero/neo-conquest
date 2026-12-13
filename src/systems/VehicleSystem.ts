@@ -13,10 +13,7 @@ const NITRO_GHOST_HEIGHT = 26;
 const MAX_FORWARD_SPEED = 420;
 /** La marcha atrás alcanza la misma velocidad punta que la marcha adelante. */
 const MAX_REVERSE_SPEED = MAX_FORWARD_SPEED;
-const ACCELERATION = 380;
-const BRAKE_ACCELERATION = 620;
-/** Aceleración en reversa ágil, cercana a la de avance. */
-const REVERSE_ACCELERATION = 360;
+
 
 /** Giro máximo en radianes por segundo a velocidad punta. */
 const MAX_TURN_RATE = Phaser.Math.DegToRad(170);
@@ -558,70 +555,40 @@ export class VehicleSystem {
     this.scene.cameras.main.startFollow(this.player, true, 0.1, 0.1);
   }
 
-  /**
-   * Ángulo objetivo según las teclas direccionales: arriba (-y), abajo (+y),
-   * izquierda (pi), derecha (0) y diagonales.
-   */
-  private targetAngleFromKeys(): number | null {
-    const right = this.keys.right.isDown ? 1 : 0;
-    const left = this.keys.left.isDown ? 1 : 0;
-    const up = this.keys.up.isDown ? 1 : 0;
-    const down = this.keys.down.isDown ? 1 : 0;
-    const dx = right - left;
-    const dy = up - down;
-    if (dx === 0 && dy === 0) {
-      return null;
-    }
-    return Math.atan2(dy, dx);
-  }
-
   private updateDriving(delta: number): void {
     const body = this.vehicle.body as Phaser.Physics.Arcade.Body;
     const deltaSeconds = Math.min(delta / 1000, MAX_DELTA_SECONDS);
 
     const nitroBoost = this.isNitroActive ? NITRO_MULTIPLIER : 1;
-    const maxForwardSpeed = MAX_FORWARD_SPEED * nitroBoost;
-    const maxReverseSpeed = MAX_REVERSE_SPEED * nitroBoost;
-    const acceleration = ACCELERATION * nitroBoost;
+    const maxSpeed = MAX_FORWARD_SPEED * nitroBoost;
 
-    body.setMaxVelocity(maxForwardSpeed, maxForwardSpeed);
+    body.setMaxVelocity(maxSpeed, maxSpeed);
 
-    const rotation = this.heading;
-    const forwardX = Math.cos(rotation);
-    const forwardY = Math.sin(rotation);
-    const forwardSpeed =
-      body.velocity.x * forwardX + body.velocity.y * forwardY;
+    // Dirección directa desde las teclas (mismo mapeo que los runners):
+    // dx = derecha - izquierda, dy = abajo - arriba.
+    const right = this.keys.right.isDown ? 1 : 0;
+    const left = this.keys.left.isDown ? 1 : 0;
+    const up = this.keys.up.isDown ? 1 : 0;
+    const down = this.keys.down.isDown ? 1 : 0;
+    const dx = right - left;
+    const dy = down - up;
 
-    const throttle = this.keys.up.isDown;
-    const brakeOrReverse = this.keys.down.isDown;
-    if (throttle) {
-      body.setAcceleration(
-        forwardX * acceleration,
-        forwardY * acceleration,
-      );
-    } else if (brakeOrReverse) {
-      const reverseAcceleration =
-        (forwardSpeed > 12 ? BRAKE_ACCELERATION : REVERSE_ACCELERATION) *
-        nitroBoost;
-      body.setAcceleration(
-        -forwardX * reverseAcceleration,
-        -forwardY * reverseAcceleration,
-      );
-    } else {
+    if (dx === 0 && dy === 0) {
       body.setAcceleration(0, 0);
-    }
-
-    // Controles direccionales directos: la dirección objetivo es la de las
-    // teclas (arriba/abajo/izquierda/derecha o diagonales).
-    const targetAngle = this.targetAngleFromKeys();
-    if (targetAngle !== null) {
-      let diff = targetAngle - this.heading;
+    } else {
+      const len = Math.hypot(dx, dy);
+      const dirX = dx / len;
+      const dirY = dy / len;
+      // Convergir heading hacia la dirección de las teclas.
+      let diff = Math.atan2(dy, dx) - this.heading;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
       const maxStep = MAX_TURN_RATE * deltaSeconds;
       if (Math.abs(diff) > maxStep) {
-        this.heading += Math.abs(diff) > maxStep ? Math.sign(diff) * maxStep : diff;
+        this.heading += Math.sign(diff) * maxStep;
       }
+      // Velocidad máxima en esa dirección.
+      body.setVelocity(dirX * maxSpeed, dirY * maxSpeed);
     }
 
     // Descompone la velocidad en avance y derrape lateral, y amortigua el
@@ -636,8 +603,8 @@ export class VehicleSystem {
 
     forward = Phaser.Math.Clamp(
       forward,
-      -maxReverseSpeed,
-      maxForwardSpeed,
+      -MAX_REVERSE_SPEED,
+      maxSpeed,
     );
     lateral *= Math.exp(-LATERAL_GRIP * deltaSeconds);
 
