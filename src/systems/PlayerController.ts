@@ -278,6 +278,16 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
     };
   }
 
+/** Teclas de movimiento (W/A/S/D) presionadas actualmente. */
+  getPressedMovementKeys(): string[] {
+    const pressed: string[] = [];
+    if (this.keys.up.isDown) pressed.push('W');
+    if (this.keys.down.isDown) pressed.push('S');
+    if (this.keys.left.isDown) pressed.push('A');
+    if (this.keys.right.isDown) pressed.push('D');
+    return pressed;
+  }
+
   /** Perfil del runner actualmente controlado. */
   get activeProfile(): RunnerProfile {
     return this.profiles[this.activeRunnerIndex]!;

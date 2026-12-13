@@ -279,6 +279,7 @@ export class StreetActionScene extends Phaser.Scene {
   private resolutionPending = false;
   private resolutionNotice!: Phaser.GameObjects.Text;
   private resolutionNoticeBack!: Phaser.GameObjects.Rectangle;
+  private movementDebugText!: Phaser.GameObjects.Text;
 
   constructor() {
     super({ key: 'StreetActionScene' });
@@ -415,6 +416,17 @@ export class StreetActionScene extends Phaser.Scene {
     this.createResolutionNotice();
     this.hud = new HudOverlay(this.game.canvas);
 
+    // Debug: teclas de movimiento presionadas (runner y vehículo, si conduce).
+    this.movementDebugText = this.add
+      .text(16, 16, '', {
+        fontFamily: 'monospace',
+        fontSize: '18px',
+        color: '#facc15',
+      })
+      .setOrigin(0, 0)
+      .setScrollFactor(0)
+      .setDepth(DEPTH_NOTICE + 1);
+
     const handleDamage = (event: CombatDamageEvent): void => {
       this.spawnDamageText(event);
     };
@@ -462,6 +474,18 @@ export class StreetActionScene extends Phaser.Scene {
     this.enemyAiSystem.update();
     this.updateHud();
     this.checkIncursionResolution();
+    this.updateMovementDebug();
+  }
+
+  /** Muestra en pantalla qué teclas de movimiento se están pulsando. */
+  private updateMovementDebug(): void {
+    const runnerKeys = this.player.getPressedMovementKeys().join(' ');
+    const vehicleKeys = this.vehicleSystem.isDriving
+      ? this.vehicleSystem.getPressedMovementKeys().join(' ')
+      : '-';
+    this.movementDebugText.setText(
+      `Runner: ${runnerKeys || '-'} | Vehicle: ${vehicleKeys}`,
+    );
   }
 
   /** Aviso central para el desenlace de la incursión. */
