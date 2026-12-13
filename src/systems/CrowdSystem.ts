@@ -2,21 +2,21 @@ import Phaser from 'phaser';
 import type { PlayerController } from './PlayerController';
 import type { VehicleSystem } from './VehicleSystem';
 import {
+  CROWD_CIVILIAN_ROW_COUNT,
+  crowdAnimationKey,
+  crowdTextureKey,
   getGridSpriteBounds,
-  secondaryTextureKey,
 } from './TextureGenerator';
 import { PLAYER_FIRED_EVENT } from '../types/combat';
 
-const MIN_SECONDARY_ENTITIES = 12;
-const MAX_SECONDARY_ENTITIES = 25;
+const MIN_SECONDARY_ENTITIES = 15;
+const MAX_SECONDARY_ENTITIES = 30;
 const MIN_WORLD_COORD = 48;
 const MAX_WORLD_COORD = 2352;
 const SHOT_PANIC_RADIUS = 430;
 const VEHICLE_PANIC_RADIUS = 240;
 const FIRE_PANIC_RADIUS = 190;
 const THREAT_SCAN_INTERVAL_MS = 150;
-const FRAME_INTERVAL_WANDERING_MS = 215;
-const FRAME_INTERVAL_PANICKED_MS = 105;
 
 export interface CrowdFireEffectPoint {
   x: number;
@@ -41,7 +41,7 @@ interface CrowdEntity {
   sprite: Phaser.Physics.Arcade.Sprite;
   indicator: Phaser.GameObjects.Text;
   row: number;
-  frameIndex: number;
+  animationKey: string;
   targetHeight: number;
   baseSpeed: number;
   panicMultiplier: number;
@@ -50,7 +50,6 @@ interface CrowdEntity {
   changeDirectionAt: number;
   calmAt: number;
   indicatorUntil: number;
-  frameAccumulatorMs: number;
   nextBounceAt: number;
   threatX: number | null;
   threatY: number | null;
@@ -175,7 +174,7 @@ export class CrowdSystem {
   }
 
   /** Actualiza movimiento, pánico, orientación y animación de la multitud. */
-  update(time: number, delta: number): void {
+  update(time: number, _delta: number): void {
     if (this.destroyed) {
       return;
     }
@@ -223,20 +222,7 @@ export class CrowdSystem {
           entity.state === 'panicked' && time < entity.indicatorUntil,
         );
 
-      entity.frameAccumulatorMs += delta;
-      const frameInterval =
-        entity.state === 'panicked'
-          ? FRAME_INTERVAL_PANICKED_MS
-          : FRAME_INTERVAL_WANDERING_MS;
-      if (entity.frameAccumulatorMs >= frameInterval) {
-        entity.frameAccumulatorMs %= frameInterval;
-        entity.frameIndex = (entity.frameIndex + 1) % 10;
-        const key = secondaryTextureKey(entity.row, entity.frameIndex);
-        if (this.scene.textures.exists(key) && sprite.texture.key !== key) {
-          sprite.setTexture(key);
-          this.applyCrowdSpriteSize(sprite, key, entity.targetHeight);
-        }
-      }
+      sprite.anims.timeScale = entity.state === 'panicked' ? 1.8 : 0.6;
     }
   }
 
@@ -264,17 +250,17 @@ export class CrowdSystem {
 
     for (let i = 0; i < count; i += 1) {
       const row =
-        Math.random() < 0.62
-          ? Phaser.Math.Between(0, 2)
-          : Phaser.Math.Between(3, 4);
-      const column = Phaser.Math.Between(0, 9);
-      const key = secondaryTextureKey(row, column);
-      if (!this.scene.textures.exists(key)) {
+        Math.random() < 0.75
+          ? Phaser.Math.Between(0, CROWD_CIVILIAN_ROW_COUNT - 1)
+          : Phaser.Math.Between(CROWD_CIVILIAN_ROW_COUNT, 21);
+      const animationKey = crowdAnimationKey(row);
+      const key = crowdTextureKey(row, 0);
+      if (!this.scene.textures.exists(key) || !this.scene.anims.exists(animationKey)) {
         continue;
       }
 
       const position = this.findSpawnPosition();
-      const targetHeight = row <= 2 ? 32 : row === 3 ? 19 : 15;
+      const targetHeight = row < CROWD_CIVILIAN_ROW_COUNT ? 32 : 19;
       const sprite = this.scene.physics.add.sprite(position.x, position.y, key);
       this.group.add(sprite);
       sprite.setCollideWorldBounds(true);
@@ -286,6 +272,8 @@ export class CrowdSystem {
       body.setMaxVelocity(320, 320);
 
       this.applyCrowdSpriteSize(sprite, key, targetHeight);
+      sprite.play(animationKey, true);
+      sprite.anims.timeScale = 0.6;
 
       const indicator = this.scene.add
         .text(position.x, position.y - targetHeight - 10, '!', {
@@ -309,27 +297,24 @@ export class CrowdSystem {
       direction.normalize();
 
       const baseSpeed =
-        row <= 2
+        row < CROWD_CIVILIAN_ROW_COUNT
           ? Phaser.Math.FloatBetween(34, 52)
-          : row === 3
-            ? Phaser.Math.FloatBetween(48, 72)
-            : Phaser.Math.FloatBetween(38, 58);
+          : Phaser.Math.FloatBetween(48, 72);
 
       const entity: CrowdEntity = {
         sprite,
         indicator,
         row,
-        frameIndex: column,
+        animationKey,
         targetHeight,
         baseSpeed,
-        panicMultiplier: Phaser.Math.FloatBetween(2.6, 3.4),
+        panicMultiplier: Phaser.Math.FloatBetween(2.8, 3.2),
         direction,
         state: 'wandering',
         changeDirectionAt:
           this.scene.time.now + Phaser.Math.Between(1400, 3800),
         calmAt: 0,
         indicatorUntil: 0,
-        frameAccumulatorMs: Phaser.Math.Between(0, FRAME_INTERVAL_WANDERING_MS),
         nextBounceAt: 0,
         threatX: null,
         threatY: null,
@@ -385,12 +370,8 @@ export class CrowdSystem {
     const sourceWidth = bounds?.width ?? frame.width;
     const sourceHeight = bounds?.height ?? frame.height;
     const scale = targetHeight / sourceHeight;
-    const originX = bounds
-      ? (bounds.x + bounds.width / 2) / frame.width
-      : 0.5;
-    const originY = bounds
-      ? (bounds.y + bounds.height) / frame.height
-      : 1;
+    const originX = 0.5;
+    const originY = 1;
 
     sprite.setOrigin(originX, originY);
     sprite.setScale(scale);

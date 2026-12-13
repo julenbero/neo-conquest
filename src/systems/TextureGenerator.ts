@@ -341,82 +341,256 @@ export const BUILDING_GRID_REGIONS: Readonly<Record<string, SpriteRegion>> = {
 };
 
 /**
- * Regiones de `secondary_grid.png` (5 filas × 10 columnas).
- * Cada celda se registra como `secondary_row<row>_col<col>`:
- * - fila 0: civiles hombres corriendo.
- * - fila 1: civiles mujeres asustadas.
- * - fila 2: residentes, vendedores, trabajadores y ancianos.
- * - fila 3: perros y sabuesos cibernéticos.
- * - fila 4: gatos, perros pequeños y aves callejeras.
+ * Regiones de `secondary_grid.png` (22 filas × 10 columnas).
+ * Cada fila es el ciclo completo de un único personaje o animal y cada
+ * celda se registra como `crowd_row<row>_frame<frame>`:
+ * - filas 0-19: civiles distintos (hombres, mujeres, trabajadores,
+ *   médicos, ancianos, mensajeros, etc.).
+ * - fila 20: perro callejero marrón.
+ * - fila 21: sabueso cibernético.
+ * Las celdas usan el tamaño fijo de la rejilla para que la animación no
+ * cambie de tamaño entre cuadros.
  */
 export const SECONDARY_GRID_REGIONS: Readonly<Record<string, SpriteRegion>> = {
-  ['secondary_row0_col0']: { x: 57, y: 36, width: 158, height: 245 },
-  ['secondary_row0_col1']: { x: 320, y: 38, width: 162, height: 242 },
-  ['secondary_row0_col2']: { x: 588, y: 39, width: 160, height: 236 },
-  ['secondary_row0_col3']: { x: 864, y: 42, width: 156, height: 236 },
-  ['secondary_row0_col4']: { x: 1127, y: 46, width: 169, height: 231 },
-  ['secondary_row0_col5']: { x: 1400, y: 37, width: 161, height: 243 },
-  ['secondary_row0_col6']: { x: 1673, y: 44, width: 135, height: 235 },
-  ['secondary_row0_col7']: { x: 1941, y: 40, width: 158, height: 241 },
-  ['secondary_row0_col8']: { x: 2217, y: 38, width: 147, height: 243 },
-  ['secondary_row0_col9']: { x: 2468, y: 44, width: 162, height: 234 },
-  ['secondary_row1_col0']: { x: 64, y: 346, width: 144, height: 239 },
-  ['secondary_row1_col1']: { x: 308, y: 346, width: 176, height: 241 },
-  ['secondary_row1_col2']: { x: 589, y: 348, width: 163, height: 238 },
-  ['secondary_row1_col3']: { x: 872, y: 347, width: 133, height: 239 },
-  ['secondary_row1_col4']: { x: 1139, y: 352, width: 152, height: 235 },
-  ['secondary_row1_col5']: { x: 1408, y: 347, width: 148, height: 238 },
-  ['secondary_row1_col6']: { x: 1673, y: 353, width: 132, height: 232 },
-  ['secondary_row1_col7']: { x: 1932, y: 348, width: 161, height: 239 },
-  ['secondary_row1_col8']: { x: 2206, y: 347, width: 156, height: 230 },
-  ['secondary_row1_col9']: { x: 2468, y: 355, width: 163, height: 228 },
-  ['secondary_row2_col0']: { x: 57, y: 651, width: 157, height: 236 },
-  ['secondary_row2_col1']: { x: 315, y: 663, width: 176, height: 221 },
-  ['secondary_row2_col2']: { x: 586, y: 656, width: 168, height: 228 },
-  ['secondary_row2_col3']: { x: 865, y: 659, width: 152, height: 226 },
-  ['secondary_row2_col4']: { x: 1123, y: 673, width: 167, height: 213 },
-  ['secondary_row2_col5']: { x: 1400, y: 651, width: 158, height: 236 },
-  ['secondary_row2_col6']: { x: 1679, y: 658, width: 132, height: 226 },
-  ['secondary_row2_col7']: { x: 1939, y: 653, width: 155, height: 235 },
-  ['secondary_row2_col8']: { x: 2220, y: 659, width: 123, height: 226 },
-  ['secondary_row2_col9']: { x: 2471, y: 667, width: 152, height: 211 },
-  ['secondary_row3_col0']: { x: 39, y: 970, width: 198, height: 190 },
-  ['secondary_row3_col1']: { x: 298, y: 981, width: 216, height: 177 },
-  ['secondary_row3_col2']: { x: 566, y: 1002, width: 217, height: 144 },
-  ['secondary_row3_col3']: { x: 856, y: 965, width: 174, height: 196 },
-  ['secondary_row3_col4']: { x: 1108, y: 974, width: 199, height: 180 },
-  ['secondary_row3_col5']: { x: 1395, y: 968, width: 167, height: 190 },
-  ['secondary_row3_col6']: { x: 1636, y: 978, width: 220, height: 183 },
-  ['secondary_row3_col7']: { x: 1922, y: 980, width: 191, height: 183 },
-  ['secondary_row3_col8']: { x: 2176, y: 972, width: 216, height: 191 },
-  ['secondary_row3_col9']: { x: 2438, y: 995, width: 224, height: 158 },
-  ['secondary_row4_col0']: { x: 56, y: 1284, width: 152, height: 151 },
-  ['secondary_row4_col1']: { x: 317, y: 1298, width: 171, height: 136 },
-  ['secondary_row4_col2']: { x: 608, y: 1301, width: 136, height: 126 },
-  ['secondary_row4_col3']: { x: 882, y: 1302, width: 118, height: 126 },
-  ['secondary_row4_col4']: { x: 1152, y: 1312, width: 122, height: 117 },
-  ['secondary_row4_col5']: { x: 1410, y: 1303, width: 138, height: 111 },
-  ['secondary_row4_col6']: { x: 1657, y: 1293, width: 155, height: 126 },
-  ['secondary_row4_col7']: { x: 1949, y: 1298, width: 163, height: 127 },
-  ['secondary_row4_col8']: { x: 2197, y: 1302, width: 167, height: 133 },
-  ['secondary_row4_col9']: { x: 2473, y: 1301, width: 167, height: 131 },
+  ['crowd_row0_frame0']: { x: 0, y: 0, width: 173, height: 105 },
+  ['crowd_row0_frame1']: { x: 173, y: 0, width: 173, height: 105 },
+  ['crowd_row0_frame2']: { x: 346, y: 0, width: 172, height: 105 },
+  ['crowd_row0_frame3']: { x: 518, y: 0, width: 173, height: 105 },
+  ['crowd_row0_frame4']: { x: 691, y: 0, width: 173, height: 105 },
+  ['crowd_row0_frame5']: { x: 864, y: 0, width: 173, height: 105 },
+  ['crowd_row0_frame6']: { x: 1037, y: 0, width: 173, height: 105 },
+  ['crowd_row0_frame7']: { x: 1210, y: 0, width: 172, height: 105 },
+  ['crowd_row0_frame8']: { x: 1382, y: 0, width: 173, height: 105 },
+  ['crowd_row0_frame9']: { x: 1555, y: 0, width: 173, height: 105 },
+  ['crowd_row1_frame0']: { x: 0, y: 105, width: 173, height: 104 },
+  ['crowd_row1_frame1']: { x: 173, y: 105, width: 173, height: 104 },
+  ['crowd_row1_frame2']: { x: 346, y: 105, width: 172, height: 104 },
+  ['crowd_row1_frame3']: { x: 518, y: 105, width: 173, height: 104 },
+  ['crowd_row1_frame4']: { x: 691, y: 105, width: 173, height: 104 },
+  ['crowd_row1_frame5']: { x: 864, y: 105, width: 173, height: 104 },
+  ['crowd_row1_frame6']: { x: 1037, y: 105, width: 173, height: 104 },
+  ['crowd_row1_frame7']: { x: 1210, y: 105, width: 172, height: 104 },
+  ['crowd_row1_frame8']: { x: 1382, y: 105, width: 173, height: 104 },
+  ['crowd_row1_frame9']: { x: 1555, y: 105, width: 173, height: 104 },
+  ['crowd_row2_frame0']: { x: 0, y: 209, width: 173, height: 105 },
+  ['crowd_row2_frame1']: { x: 173, y: 209, width: 173, height: 105 },
+  ['crowd_row2_frame2']: { x: 346, y: 209, width: 172, height: 105 },
+  ['crowd_row2_frame3']: { x: 518, y: 209, width: 173, height: 105 },
+  ['crowd_row2_frame4']: { x: 691, y: 209, width: 173, height: 105 },
+  ['crowd_row2_frame5']: { x: 864, y: 209, width: 173, height: 105 },
+  ['crowd_row2_frame6']: { x: 1037, y: 209, width: 173, height: 105 },
+  ['crowd_row2_frame7']: { x: 1210, y: 209, width: 172, height: 105 },
+  ['crowd_row2_frame8']: { x: 1382, y: 209, width: 173, height: 105 },
+  ['crowd_row2_frame9']: { x: 1555, y: 209, width: 173, height: 105 },
+  ['crowd_row3_frame0']: { x: 0, y: 314, width: 173, height: 105 },
+  ['crowd_row3_frame1']: { x: 173, y: 314, width: 173, height: 105 },
+  ['crowd_row3_frame2']: { x: 346, y: 314, width: 172, height: 105 },
+  ['crowd_row3_frame3']: { x: 518, y: 314, width: 173, height: 105 },
+  ['crowd_row3_frame4']: { x: 691, y: 314, width: 173, height: 105 },
+  ['crowd_row3_frame5']: { x: 864, y: 314, width: 173, height: 105 },
+  ['crowd_row3_frame6']: { x: 1037, y: 314, width: 173, height: 105 },
+  ['crowd_row3_frame7']: { x: 1210, y: 314, width: 172, height: 105 },
+  ['crowd_row3_frame8']: { x: 1382, y: 314, width: 173, height: 105 },
+  ['crowd_row3_frame9']: { x: 1555, y: 314, width: 173, height: 105 },
+  ['crowd_row4_frame0']: { x: 0, y: 419, width: 173, height: 105 },
+  ['crowd_row4_frame1']: { x: 173, y: 419, width: 173, height: 105 },
+  ['crowd_row4_frame2']: { x: 346, y: 419, width: 172, height: 105 },
+  ['crowd_row4_frame3']: { x: 518, y: 419, width: 173, height: 105 },
+  ['crowd_row4_frame4']: { x: 691, y: 419, width: 173, height: 105 },
+  ['crowd_row4_frame5']: { x: 864, y: 419, width: 173, height: 105 },
+  ['crowd_row4_frame6']: { x: 1037, y: 419, width: 173, height: 105 },
+  ['crowd_row4_frame7']: { x: 1210, y: 419, width: 172, height: 105 },
+  ['crowd_row4_frame8']: { x: 1382, y: 419, width: 173, height: 105 },
+  ['crowd_row4_frame9']: { x: 1555, y: 419, width: 173, height: 105 },
+  ['crowd_row5_frame0']: { x: 0, y: 524, width: 173, height: 104 },
+  ['crowd_row5_frame1']: { x: 173, y: 524, width: 173, height: 104 },
+  ['crowd_row5_frame2']: { x: 346, y: 524, width: 172, height: 104 },
+  ['crowd_row5_frame3']: { x: 518, y: 524, width: 173, height: 104 },
+  ['crowd_row5_frame4']: { x: 691, y: 524, width: 173, height: 104 },
+  ['crowd_row5_frame5']: { x: 864, y: 524, width: 173, height: 104 },
+  ['crowd_row5_frame6']: { x: 1037, y: 524, width: 173, height: 104 },
+  ['crowd_row5_frame7']: { x: 1210, y: 524, width: 172, height: 104 },
+  ['crowd_row5_frame8']: { x: 1382, y: 524, width: 173, height: 104 },
+  ['crowd_row5_frame9']: { x: 1555, y: 524, width: 173, height: 104 },
+  ['crowd_row6_frame0']: { x: 0, y: 628, width: 173, height: 105 },
+  ['crowd_row6_frame1']: { x: 173, y: 628, width: 173, height: 105 },
+  ['crowd_row6_frame2']: { x: 346, y: 628, width: 172, height: 105 },
+  ['crowd_row6_frame3']: { x: 518, y: 628, width: 173, height: 105 },
+  ['crowd_row6_frame4']: { x: 691, y: 628, width: 173, height: 105 },
+  ['crowd_row6_frame5']: { x: 864, y: 628, width: 173, height: 105 },
+  ['crowd_row6_frame6']: { x: 1037, y: 628, width: 173, height: 105 },
+  ['crowd_row6_frame7']: { x: 1210, y: 628, width: 172, height: 105 },
+  ['crowd_row6_frame8']: { x: 1382, y: 628, width: 173, height: 105 },
+  ['crowd_row6_frame9']: { x: 1555, y: 628, width: 173, height: 105 },
+  ['crowd_row7_frame0']: { x: 0, y: 733, width: 173, height: 105 },
+  ['crowd_row7_frame1']: { x: 173, y: 733, width: 173, height: 105 },
+  ['crowd_row7_frame2']: { x: 346, y: 733, width: 172, height: 105 },
+  ['crowd_row7_frame3']: { x: 518, y: 733, width: 173, height: 105 },
+  ['crowd_row7_frame4']: { x: 691, y: 733, width: 173, height: 105 },
+  ['crowd_row7_frame5']: { x: 864, y: 733, width: 173, height: 105 },
+  ['crowd_row7_frame6']: { x: 1037, y: 733, width: 173, height: 105 },
+  ['crowd_row7_frame7']: { x: 1210, y: 733, width: 172, height: 105 },
+  ['crowd_row7_frame8']: { x: 1382, y: 733, width: 173, height: 105 },
+  ['crowd_row7_frame9']: { x: 1555, y: 733, width: 173, height: 105 },
+  ['crowd_row8_frame0']: { x: 0, y: 838, width: 173, height: 105 },
+  ['crowd_row8_frame1']: { x: 173, y: 838, width: 173, height: 105 },
+  ['crowd_row8_frame2']: { x: 346, y: 838, width: 172, height: 105 },
+  ['crowd_row8_frame3']: { x: 518, y: 838, width: 173, height: 105 },
+  ['crowd_row8_frame4']: { x: 691, y: 838, width: 173, height: 105 },
+  ['crowd_row8_frame5']: { x: 864, y: 838, width: 173, height: 105 },
+  ['crowd_row8_frame6']: { x: 1037, y: 838, width: 173, height: 105 },
+  ['crowd_row8_frame7']: { x: 1210, y: 838, width: 172, height: 105 },
+  ['crowd_row8_frame8']: { x: 1382, y: 838, width: 173, height: 105 },
+  ['crowd_row8_frame9']: { x: 1555, y: 838, width: 173, height: 105 },
+  ['crowd_row9_frame0']: { x: 0, y: 943, width: 173, height: 104 },
+  ['crowd_row9_frame1']: { x: 173, y: 943, width: 173, height: 104 },
+  ['crowd_row9_frame2']: { x: 346, y: 943, width: 172, height: 104 },
+  ['crowd_row9_frame3']: { x: 518, y: 943, width: 173, height: 104 },
+  ['crowd_row9_frame4']: { x: 691, y: 943, width: 173, height: 104 },
+  ['crowd_row9_frame5']: { x: 864, y: 943, width: 173, height: 104 },
+  ['crowd_row9_frame6']: { x: 1037, y: 943, width: 173, height: 104 },
+  ['crowd_row9_frame7']: { x: 1210, y: 943, width: 172, height: 104 },
+  ['crowd_row9_frame8']: { x: 1382, y: 943, width: 173, height: 104 },
+  ['crowd_row9_frame9']: { x: 1555, y: 943, width: 173, height: 104 },
+  ['crowd_row10_frame0']: { x: 0, y: 1047, width: 173, height: 105 },
+  ['crowd_row10_frame1']: { x: 173, y: 1047, width: 173, height: 105 },
+  ['crowd_row10_frame2']: { x: 346, y: 1047, width: 172, height: 105 },
+  ['crowd_row10_frame3']: { x: 518, y: 1047, width: 173, height: 105 },
+  ['crowd_row10_frame4']: { x: 691, y: 1047, width: 173, height: 105 },
+  ['crowd_row10_frame5']: { x: 864, y: 1047, width: 173, height: 105 },
+  ['crowd_row10_frame6']: { x: 1037, y: 1047, width: 173, height: 105 },
+  ['crowd_row10_frame7']: { x: 1210, y: 1047, width: 172, height: 105 },
+  ['crowd_row10_frame8']: { x: 1382, y: 1047, width: 173, height: 105 },
+  ['crowd_row10_frame9']: { x: 1555, y: 1047, width: 173, height: 105 },
+  ['crowd_row11_frame0']: { x: 0, y: 1152, width: 173, height: 105 },
+  ['crowd_row11_frame1']: { x: 173, y: 1152, width: 173, height: 105 },
+  ['crowd_row11_frame2']: { x: 346, y: 1152, width: 172, height: 105 },
+  ['crowd_row11_frame3']: { x: 518, y: 1152, width: 173, height: 105 },
+  ['crowd_row11_frame4']: { x: 691, y: 1152, width: 173, height: 105 },
+  ['crowd_row11_frame5']: { x: 864, y: 1152, width: 173, height: 105 },
+  ['crowd_row11_frame6']: { x: 1037, y: 1152, width: 173, height: 105 },
+  ['crowd_row11_frame7']: { x: 1210, y: 1152, width: 172, height: 105 },
+  ['crowd_row11_frame8']: { x: 1382, y: 1152, width: 173, height: 105 },
+  ['crowd_row11_frame9']: { x: 1555, y: 1152, width: 173, height: 105 },
+  ['crowd_row12_frame0']: { x: 0, y: 1257, width: 173, height: 104 },
+  ['crowd_row12_frame1']: { x: 173, y: 1257, width: 173, height: 104 },
+  ['crowd_row12_frame2']: { x: 346, y: 1257, width: 172, height: 104 },
+  ['crowd_row12_frame3']: { x: 518, y: 1257, width: 173, height: 104 },
+  ['crowd_row12_frame4']: { x: 691, y: 1257, width: 173, height: 104 },
+  ['crowd_row12_frame5']: { x: 864, y: 1257, width: 173, height: 104 },
+  ['crowd_row12_frame6']: { x: 1037, y: 1257, width: 173, height: 104 },
+  ['crowd_row12_frame7']: { x: 1210, y: 1257, width: 172, height: 104 },
+  ['crowd_row12_frame8']: { x: 1382, y: 1257, width: 173, height: 104 },
+  ['crowd_row12_frame9']: { x: 1555, y: 1257, width: 173, height: 104 },
+  ['crowd_row13_frame0']: { x: 0, y: 1361, width: 173, height: 105 },
+  ['crowd_row13_frame1']: { x: 173, y: 1361, width: 173, height: 105 },
+  ['crowd_row13_frame2']: { x: 346, y: 1361, width: 172, height: 105 },
+  ['crowd_row13_frame3']: { x: 518, y: 1361, width: 173, height: 105 },
+  ['crowd_row13_frame4']: { x: 691, y: 1361, width: 173, height: 105 },
+  ['crowd_row13_frame5']: { x: 864, y: 1361, width: 173, height: 105 },
+  ['crowd_row13_frame6']: { x: 1037, y: 1361, width: 173, height: 105 },
+  ['crowd_row13_frame7']: { x: 1210, y: 1361, width: 172, height: 105 },
+  ['crowd_row13_frame8']: { x: 1382, y: 1361, width: 173, height: 105 },
+  ['crowd_row13_frame9']: { x: 1555, y: 1361, width: 173, height: 105 },
+  ['crowd_row14_frame0']: { x: 0, y: 1466, width: 173, height: 105 },
+  ['crowd_row14_frame1']: { x: 173, y: 1466, width: 173, height: 105 },
+  ['crowd_row14_frame2']: { x: 346, y: 1466, width: 172, height: 105 },
+  ['crowd_row14_frame3']: { x: 518, y: 1466, width: 173, height: 105 },
+  ['crowd_row14_frame4']: { x: 691, y: 1466, width: 173, height: 105 },
+  ['crowd_row14_frame5']: { x: 864, y: 1466, width: 173, height: 105 },
+  ['crowd_row14_frame6']: { x: 1037, y: 1466, width: 173, height: 105 },
+  ['crowd_row14_frame7']: { x: 1210, y: 1466, width: 172, height: 105 },
+  ['crowd_row14_frame8']: { x: 1382, y: 1466, width: 173, height: 105 },
+  ['crowd_row14_frame9']: { x: 1555, y: 1466, width: 173, height: 105 },
+  ['crowd_row15_frame0']: { x: 0, y: 1571, width: 173, height: 105 },
+  ['crowd_row15_frame1']: { x: 173, y: 1571, width: 173, height: 105 },
+  ['crowd_row15_frame2']: { x: 346, y: 1571, width: 172, height: 105 },
+  ['crowd_row15_frame3']: { x: 518, y: 1571, width: 173, height: 105 },
+  ['crowd_row15_frame4']: { x: 691, y: 1571, width: 173, height: 105 },
+  ['crowd_row15_frame5']: { x: 864, y: 1571, width: 173, height: 105 },
+  ['crowd_row15_frame6']: { x: 1037, y: 1571, width: 173, height: 105 },
+  ['crowd_row15_frame7']: { x: 1210, y: 1571, width: 172, height: 105 },
+  ['crowd_row15_frame8']: { x: 1382, y: 1571, width: 173, height: 105 },
+  ['crowd_row15_frame9']: { x: 1555, y: 1571, width: 173, height: 105 },
+  ['crowd_row16_frame0']: { x: 0, y: 1676, width: 173, height: 104 },
+  ['crowd_row16_frame1']: { x: 173, y: 1676, width: 173, height: 104 },
+  ['crowd_row16_frame2']: { x: 346, y: 1676, width: 172, height: 104 },
+  ['crowd_row16_frame3']: { x: 518, y: 1676, width: 173, height: 104 },
+  ['crowd_row16_frame4']: { x: 691, y: 1676, width: 173, height: 104 },
+  ['crowd_row16_frame5']: { x: 864, y: 1676, width: 173, height: 104 },
+  ['crowd_row16_frame6']: { x: 1037, y: 1676, width: 173, height: 104 },
+  ['crowd_row16_frame7']: { x: 1210, y: 1676, width: 172, height: 104 },
+  ['crowd_row16_frame8']: { x: 1382, y: 1676, width: 173, height: 104 },
+  ['crowd_row16_frame9']: { x: 1555, y: 1676, width: 173, height: 104 },
+  ['crowd_row17_frame0']: { x: 0, y: 1780, width: 173, height: 105 },
+  ['crowd_row17_frame1']: { x: 173, y: 1780, width: 173, height: 105 },
+  ['crowd_row17_frame2']: { x: 346, y: 1780, width: 172, height: 105 },
+  ['crowd_row17_frame3']: { x: 518, y: 1780, width: 173, height: 105 },
+  ['crowd_row17_frame4']: { x: 691, y: 1780, width: 173, height: 105 },
+  ['crowd_row17_frame5']: { x: 864, y: 1780, width: 173, height: 105 },
+  ['crowd_row17_frame6']: { x: 1037, y: 1780, width: 173, height: 105 },
+  ['crowd_row17_frame7']: { x: 1210, y: 1780, width: 172, height: 105 },
+  ['crowd_row17_frame8']: { x: 1382, y: 1780, width: 173, height: 105 },
+  ['crowd_row17_frame9']: { x: 1555, y: 1780, width: 173, height: 105 },
+  ['crowd_row18_frame0']: { x: 0, y: 1885, width: 173, height: 105 },
+  ['crowd_row18_frame1']: { x: 173, y: 1885, width: 173, height: 105 },
+  ['crowd_row18_frame2']: { x: 346, y: 1885, width: 172, height: 105 },
+  ['crowd_row18_frame3']: { x: 518, y: 1885, width: 173, height: 105 },
+  ['crowd_row18_frame4']: { x: 691, y: 1885, width: 173, height: 105 },
+  ['crowd_row18_frame5']: { x: 864, y: 1885, width: 173, height: 105 },
+  ['crowd_row18_frame6']: { x: 1037, y: 1885, width: 173, height: 105 },
+  ['crowd_row18_frame7']: { x: 1210, y: 1885, width: 172, height: 105 },
+  ['crowd_row18_frame8']: { x: 1382, y: 1885, width: 173, height: 105 },
+  ['crowd_row18_frame9']: { x: 1555, y: 1885, width: 173, height: 105 },
+  ['crowd_row19_frame0']: { x: 0, y: 1990, width: 173, height: 105 },
+  ['crowd_row19_frame1']: { x: 173, y: 1990, width: 173, height: 105 },
+  ['crowd_row19_frame2']: { x: 346, y: 1990, width: 172, height: 105 },
+  ['crowd_row19_frame3']: { x: 518, y: 1990, width: 173, height: 105 },
+  ['crowd_row19_frame4']: { x: 691, y: 1990, width: 173, height: 105 },
+  ['crowd_row19_frame5']: { x: 864, y: 1990, width: 173, height: 105 },
+  ['crowd_row19_frame6']: { x: 1037, y: 1990, width: 173, height: 105 },
+  ['crowd_row19_frame7']: { x: 1210, y: 1990, width: 172, height: 105 },
+  ['crowd_row19_frame8']: { x: 1382, y: 1990, width: 173, height: 105 },
+  ['crowd_row19_frame9']: { x: 1555, y: 1990, width: 173, height: 105 },
+  ['crowd_row20_frame0']: { x: 0, y: 2095, width: 173, height: 104 },
+  ['crowd_row20_frame1']: { x: 173, y: 2095, width: 173, height: 104 },
+  ['crowd_row20_frame2']: { x: 346, y: 2095, width: 172, height: 104 },
+  ['crowd_row20_frame3']: { x: 518, y: 2095, width: 173, height: 104 },
+  ['crowd_row20_frame4']: { x: 691, y: 2095, width: 173, height: 104 },
+  ['crowd_row20_frame5']: { x: 864, y: 2095, width: 173, height: 104 },
+  ['crowd_row20_frame6']: { x: 1037, y: 2095, width: 173, height: 104 },
+  ['crowd_row20_frame7']: { x: 1210, y: 2095, width: 172, height: 104 },
+  ['crowd_row20_frame8']: { x: 1382, y: 2095, width: 173, height: 104 },
+  ['crowd_row20_frame9']: { x: 1555, y: 2095, width: 173, height: 104 },
+  ['crowd_row21_frame0']: { x: 0, y: 2199, width: 173, height: 105 },
+  ['crowd_row21_frame1']: { x: 173, y: 2199, width: 173, height: 105 },
+  ['crowd_row21_frame2']: { x: 346, y: 2199, width: 172, height: 105 },
+  ['crowd_row21_frame3']: { x: 518, y: 2199, width: 173, height: 105 },
+  ['crowd_row21_frame4']: { x: 691, y: 2199, width: 173, height: 105 },
+  ['crowd_row21_frame5']: { x: 864, y: 2199, width: 173, height: 105 },
+  ['crowd_row21_frame6']: { x: 1037, y: 2199, width: 173, height: 105 },
+  ['crowd_row21_frame7']: { x: 1210, y: 2199, width: 172, height: 105 },
+  ['crowd_row21_frame8']: { x: 1382, y: 2199, width: 173, height: 105 },
+  ['crowd_row21_frame9']: { x: 1555, y: 2199, width: 173, height: 105 },
 };
 
-/** Categoría de personaje secundario por fila de la rejilla. */
-export const SECONDARY_CATEGORY_BY_ROW = [
-  'civilian_men',
-  'civilian_women',
-  'residents',
-  'dogs',
-  'small_animals',
-] as const;
+/** Número de filas (personajes/animales) de la rejilla secundaria. */
+export const CROWD_ROW_COUNT = 22;
 
-export type SecondaryCategory =
-  (typeof SECONDARY_CATEGORY_BY_ROW)[number];
+/** Número de cuadros por ciclo de carrera. */
+export const CROWD_FRAMES_PER_ROW = 10;
 
-/** Clave de textura de una celda de la rejilla de secundarios. */
-export function secondaryTextureKey(row: number, column: number): string {
-  return `secondary_row${row}_col${column}`;
+/** Las primeras 20 filas son civiles; las dos últimas, animales. */
+export const CROWD_CIVILIAN_ROW_COUNT = 20;
+
+/** Clave de textura de un cuadro de la multitud. */
+export function crowdTextureKey(row: number, frame: number): string {
+  return `crowd_row${row}_frame${frame}`;
+}
+
+/** Clave de la animación nativa de una fila de la multitud. */
+export function crowdAnimationKey(row: number): string {
+  return `crowd_anim_row_${row}`;
 }
 
 /** Categoría de edificio correspondiente a cada fila de la rejilla. */
@@ -818,17 +992,18 @@ export class TextureGenerator {
       SECONDARY_GRID_REGIONS,
     );
 
-    // Respaldo procedural por celda si falta la rejilla o un recorte.
-    for (let row = 0; row < SECONDARY_CATEGORY_BY_ROW.length; row += 1) {
-      for (let column = 0; column < 10; column += 1) {
+    // Respaldo procedural por cuadro si falta la rejilla o un recorte.
+    for (let row = 0; row < CROWD_ROW_COUNT; row += 1) {
+      for (let frame = 0; frame < CROWD_FRAMES_PER_ROW; frame += 1) {
         TextureGenerator.generateSecondaryFallback(
           scene,
-          secondaryTextureKey(row, column),
+          crowdTextureKey(row, frame),
           row,
-          column,
+          frame,
         );
       }
     }
+    TextureGenerator.registerCrowdAnimations(scene);
 
     for (const style of RUNNER_STYLES) {
       TextureGenerator.generateRunner(scene, style);
@@ -1658,11 +1833,30 @@ export class TextureGenerator {
     TextureGenerator.finish(g, key, 24, 32);
   }
 
+  /** Registra una animación nativa de 10 cuadros por cada fila de la multitud. */
+  private static registerCrowdAnimations(scene: Phaser.Scene): void {
+    for (let row = 0; row < CROWD_ROW_COUNT; row += 1) {
+      const animationKey = crowdAnimationKey(row);
+      if (scene.anims.exists(animationKey)) {
+        continue;
+      }
+
+      scene.anims.create({
+        key: animationKey,
+        frames: Array.from({ length: CROWD_FRAMES_PER_ROW }, (_, frame) => ({
+          key: crowdTextureKey(row, frame),
+        })),
+        frameRate: 12,
+        repeat: -1,
+      });
+    }
+  }
+
   private static generateSecondaryFallback(
     scene: Phaser.Scene,
     key: string,
     row: number,
-    column: number,
+    _column: number,
   ): void {
     if (scene.textures.exists(key)) {
       return;
@@ -1670,9 +1864,11 @@ export class TextureGenerator {
 
     const g = TextureGenerator.begin(scene);
     const palettes = [0x38bdf8, 0xf472b6, 0xfacc15, 0xa3a3a3, 0x86efac];
-    const accent = palettes[(row + column) % palettes.length]!;
+    // El color es fijo por fila para conservar la identidad en el fallback.
+    const accent =
+      row === 20 ? 0xb45309 : row === 21 ? 0x64748b : palettes[row % palettes.length]!;
 
-    if (row <= 2) {
+    if (row < CROWD_CIVILIAN_ROW_COUNT) {
       // Persona simplificada corriendo.
       g.fillStyle(0xe7c39a, 1);
       g.fillCircle(34, 14, 6);
@@ -1683,8 +1879,8 @@ export class TextureGenerator {
       g.fillRoundedRect(36, 39, 5, 16, 2);
       g.fillRoundedRect(19, 23, 7, 15, 3);
       g.fillRoundedRect(41, 23, 7, 15, 3);
-    } else if (row === 3) {
-      // Perro simplificado.
+    } else {
+      // Perro simplificado (marrón en la fila 20, cibernético en la 21).
       g.fillStyle(accent, 1);
       g.fillEllipse(30, 38, 34, 15);
       g.fillCircle(47, 30, 8);
@@ -1697,17 +1893,11 @@ export class TextureGenerator {
       g.fillRoundedRect(45, 44, 5, 13, 2);
       g.lineStyle(3, accent, 1);
       g.lineBetween(14, 34, 5, 25);
-    } else {
-      // Animal pequeño / ave simplificada.
-      g.fillStyle(accent, 1);
-      g.fillEllipse(31, 40, 26, 13);
-      g.fillCircle(43, 32, 6);
-      g.fillTriangle(48, 32, 56, 34, 48, 36);
-      g.fillStyle(0xfacc15, 1);
-      g.fillTriangle(24, 38, 12, 44, 25, 45);
-      g.fillStyle(0x27272a, 1);
-      g.fillRoundedRect(25, 47, 3, 8, 1);
-      g.fillRoundedRect(37, 47, 3, 8, 1);
+      if (row === 21) {
+        g.fillStyle(0x22d3ee, 1);
+        g.fillCircle(49, 29, 2.2);
+        g.fillRoundedRect(24, 27, 10, 4, 2);
+      }
     }
 
     TextureGenerator.finish(g, key, 64, 64);
