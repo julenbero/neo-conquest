@@ -35,9 +35,6 @@ const ROAD_WIDTH = 140;
 /** Distancia entre los centros de dos manzanas consecutivas. */
 const BLOCK_PITCH = 400;
 
-/** Tamaño de la manzana (deja 70px de acera/calle a cada lado). */
-const BLOCK_SIZE = 260;
-
 /** Número de manzanas por eje (6 x 6 = 36 manzanas). */
 const CITY_GRID = 6;
 
@@ -53,6 +50,46 @@ const CROSSWALK_GAP = 5;
 
 /** Letreros neón que se reparten entre las fachadas. */
 const BUILDING_SIGNS = ['DINER', 'TACTICAL', 'NEXUS', 'RAMEN', 'HOTEL'];
+
+interface CityRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+interface CityBlockLayout {
+  row: number;
+  col: number;
+  /** Rectángulo exterior de la manzana (sin contar la acera). */
+  outer: CityRect;
+  /** Lotes edificables dentro de la manzana (sin solapes). */
+  lots: CityRect[];
+  /** Plaza interior opcional (espacio abierto transitable). */
+  plaza: CityRect | null;
+}
+
+/** Hash FNV-1a de un texto, para sembrar el generador procedural. */
+function hashMapSeed(text: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+/** Generador pseudoaleatorio determinista mulberry32. */
+function createSeededRandom(seed: number): () => number {
+  let state = (seed >>> 0) || 1;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let value = state;
+    value = Math.imul(value ^ (value >>> 15), value | 1);
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
 /** Capas fijas por encima de cualquier sprite ordenado por Y. */
 const DEPTH_ABILITY_FX = 15000;
@@ -284,6 +321,8 @@ export class StreetActionScene extends Phaser.Scene {
   private movementDebugText!: Phaser.GameObjects.Text;
   private buildingTexturePool: string[] = [];
   private lastBuildingTextureKey: string | null = null;
+  private mapSeed = 1;
+  private cityLayout: CityBlockLayout[] = [];
 
   constructor() {
     super({ key: 'StreetActionScene' });
@@ -317,6 +356,15 @@ export class StreetActionScene extends Phaser.Scene {
       this.incursionData = undefined;
     }
 
+    // Semilla por incursión: combina el distrito con un token aleatorio
+    // para que cada entrada genere un trazado distinto.
+    const districtSeed = hashMapSeed(this.incursionData?.districtId ?? 'free-play');
+    this.mapSeed =
+      (districtSeed ^
+        Math.floor(Math.random() * 0x100000000) ^
+        (Date.now() & 0xffffffff)) >>>
+      0 || 1;
+
     this.resolutionPending = false;
   }
 
@@ -336,12 +384,14 @@ export class StreetActionScene extends Phaser.Scene {
     this.physics.world.setBounds(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
     this.cameras.main.setBounds(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
 
+    this.cityLayout = this.generateCityLayout();
     this.drawGround();
     this.buildings = this.physics.add.staticGroup();
     this.createCityBlocks();
 
-    // Jugador en una intersección despejada de la ciudad.
-    this.player = new PlayerController(this, 450, 450);
+    // Jugador en una posición despejada cercana a la intersección inicial.
+    const playerSpawn = this.findOpenWorldPosition({ x: 450, y: 450 });
+    this.player = new PlayerController(this, playerSpawn.x, playerSpawn.y);
     this.registerRunnerKeys();
     this.registerAbilityKeys();
     this.physics.add.collider(this.player, this.buildings);
@@ -355,12 +405,16 @@ export class StreetActionScene extends Phaser.Scene {
     this.applySquadSnapshot();
 
     // Vehículo estacionado en la calle, a 50px del jugador.
+    const vehicleSpawn = this.findOpenWorldPosition(
+      { x: playerSpawn.x - 50, y: playerSpawn.y },
+      40,
+    );
     this.vehicleSystem = new VehicleSystem(
       this,
       this.player,
       this.buildings,
-      400,
-      450,
+      vehicleSpawn.x,
+      vehicleSpawn.y,
     );
 
     // El jugador no puede atravesar el vehículo cuando va a pie.
@@ -372,15 +426,21 @@ export class StreetActionScene extends Phaser.Scene {
     );
 
     // Patrulla policial aparcada: usa la variante `vehicle_police`.
-    const parkedPolice = VehicleSystem.createParked(this, 400, 800);
+    const parkedPoliceSpawn = this.findOpenWorldPosition({ x: 400, y: 800 }, 40);
+    const parkedPolice = VehicleSystem.createParked(
+      this,
+      parkedPoliceSpawn.x,
+      parkedPoliceSpawn.y,
+    );
     this.physics.add.collider(this.player, parkedPolice);
     this.physics.add.collider(this.vehicleSystem.sprite, parkedPolice);
 
     // Sedán civil aparcado: usa la variante `vehicle_sedan` de la rejilla.
+    const parkedSedanSpawn = this.findOpenWorldPosition({ x: 800, y: 800 }, 40);
     const parkedSedan = VehicleSystem.createParked(
       this,
-      800,
-      800,
+      parkedSedanSpawn.x,
+      parkedSedanSpawn.y,
       VEHICLE_TEXTURE_KEYS.sedan,
     );
     this.physics.add.collider(this.player, parkedSedan);
@@ -927,63 +987,62 @@ export class StreetActionScene extends Phaser.Scene {
 
   /** Aceras con losas, bordillo exterior y junta interior de cada manzana. */
   private drawSidewalks(ground: Phaser.GameObjects.Graphics): void {
-    const sidewalk = BLOCK_SIZE + SIDEWALK_MARGIN * 2;
-    const half = sidewalk / 2;
-    const inner = BLOCK_SIZE / 2;
+    for (const layout of this.cityLayout) {
+      const { outer } = layout;
+      const left = outer.x - SIDEWALK_MARGIN;
+      const top = outer.y - SIDEWALK_MARGIN;
+      const right = outer.x + outer.width + SIDEWALK_MARGIN;
+      const bottom = outer.y + outer.height + SIDEWALK_MARGIN;
+      const sidewalkWidth = right - left;
+      const sidewalkHeight = bottom - top;
 
-    for (let row = 0; row < CITY_GRID; row++) {
-      for (let col = 0; col < CITY_GRID; col++) {
-        const cx = BLOCK_PITCH / 2 + col * BLOCK_PITCH;
-        const cy = BLOCK_PITCH / 2 + row * BLOCK_PITCH;
-        const left = cx - half;
-        const top = cy - half;
+      // Solera de la acera.
+      ground.fillStyle(0x1b2434, 1);
+      ground.fillRoundedRect(left, top, sidewalkWidth, sidewalkHeight, 12);
 
-        // Solera de la acera.
-        ground.fillStyle(0x1b2434, 1);
-        ground.fillRoundedRect(left, top, sidewalk, sidewalk, 12);
-
-        // Bordillo exterior, filo neón y junta con el edificio.
-        ground.lineStyle(2, 0x334155, 0.9);
-        ground.strokeRoundedRect(left, top, sidewalk, sidewalk, 12);
-        ground.lineStyle(1, 0x22d3ee, 0.1);
-        ground.strokeRoundedRect(
-          left + 4,
-          top + 4,
-          sidewalk - 8,
-          sidewalk - 8,
-          9,
+      // Plaza interior opcional (transitable).
+      if (layout.plaza) {
+        ground.fillStyle(0x14202f, 0.9);
+        ground.fillRoundedRect(
+          layout.plaza.x,
+          layout.plaza.y,
+          layout.plaza.width,
+          layout.plaza.height,
+          8,
         );
-        ground.lineStyle(1, 0x0b1220, 0.85);
+        ground.lineStyle(1, 0x22d3ee, 0.22);
         ground.strokeRoundedRect(
-          cx - inner,
-          cy - inner,
-          BLOCK_SIZE,
-          BLOCK_SIZE,
-          6,
+          layout.plaza.x,
+          layout.plaza.y,
+          layout.plaza.width,
+          layout.plaza.height,
+          8,
         );
+      }
 
-        // Losas de la acera en las cuatro bandas perimetrales.
-        ground.lineStyle(1, 0x0b1220, 0.45);
-        for (let seam = -half + 14; seam < half; seam += 24) {
-          if (seam > -inner && seam < inner) {
-            continue;
-          }
+      // Contornos de los lotes edificables y callejones entre ellos.
+      ground.lineStyle(1, 0x0b1220, 0.75);
+      for (const lot of layout.lots) {
+        ground.strokeRoundedRect(lot.x, lot.y, lot.width, lot.height, 5);
+      }
 
-          ground.lineBetween(cx + seam, top + 3, cx + seam, cy - inner - 3);
-          ground.lineBetween(
-            cx + seam,
-            cy + inner + 3,
-            cx + seam,
-            top + sidewalk - 3,
-          );
-          ground.lineBetween(left + 3, cy + seam, cx - inner - 3, cy + seam);
-          ground.lineBetween(
-            cx + inner + 3,
-            cy + seam,
-            left + sidewalk - 3,
-            cy + seam,
-          );
-        }
+      // Bordillo exterior y filo neón.
+      ground.lineStyle(2, 0x334155, 0.9);
+      ground.strokeRoundedRect(left, top, sidewalkWidth, sidewalkHeight, 12);
+      ground.lineStyle(1, 0x22d3ee, 0.1);
+      ground.strokeRoundedRect(left + 4, top + 4, sidewalkWidth - 8, sidewalkHeight - 8, 9);
+      ground.lineStyle(1, 0x0b1220, 0.85);
+      ground.strokeRoundedRect(outer.x, outer.y, outer.width, outer.height, 6);
+
+      // Losas de la acera en las bandas perimetrales.
+      ground.lineStyle(1, 0x0b1220, 0.45);
+      for (let seamX = left + 14; seamX < right; seamX += 24) {
+        ground.lineBetween(seamX, top + 3, seamX, outer.y - 3);
+        ground.lineBetween(seamX, outer.y + outer.height + 3, seamX, bottom - 3);
+      }
+      for (let seamY = top + 14; seamY < bottom; seamY += 24) {
+        ground.lineBetween(left + 3, seamY, outer.x - 3, seamY);
+        ground.lineBetween(outer.x + outer.width + 3, seamY, right - 3, seamY);
       }
     }
   }
@@ -1106,7 +1165,213 @@ export class StreetActionScene extends Phaser.Scene {
     }
   }
 
-  /** Recorre la cuadrícula y genera una variante de manzana en cada celda. */
+  /** True si el punto cae dentro de un lote edificable (con margen). */
+  private isPointInsideBuildingLot(
+    x: number,
+    y: number,
+    margin = 0,
+  ): boolean {
+    for (const layout of this.cityLayout) {
+      for (const lot of layout.lots) {
+        if (
+          x >= lot.x - margin &&
+          x <= lot.x + lot.width + margin &&
+          y >= lot.y - margin &&
+          y <= lot.y + lot.height + margin
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Devuelve una posición despejada cercana a la preferida: si cae en un
+   * lote, busca en anillos alrededor hasta salir a una calle, callejón o
+   * plaza; como último recurso, usa la intersección de avenidas más cercana.
+   */
+  private findOpenWorldPosition(
+    preferred: { x: number; y: number },
+    margin = 28,
+  ): { x: number; y: number } {
+    const clampPoint = (x: number, y: number): { x: number; y: number } => ({
+      x: Phaser.Math.Clamp(Math.round(x), 40, WORLD_WIDTH - 40),
+      y: Phaser.Math.Clamp(Math.round(y), 40, WORLD_HEIGHT - 40),
+    });
+
+    const start = clampPoint(preferred.x, preferred.y);
+    if (!this.isPointInsideBuildingLot(start.x, start.y, margin)) {
+      return start;
+    }
+
+    for (let radius = 24; radius <= 320; radius += 24) {
+      const offsets: Array<[number, number]> = [
+        [radius, 0],
+        [-radius, 0],
+        [0, radius],
+        [0, -radius],
+        [radius, radius],
+        [radius, -radius],
+        [-radius, radius],
+        [-radius, -radius],
+      ];
+      for (const [dx, dy] of offsets) {
+        const candidate = clampPoint(start.x + dx, start.y + dy);
+        if (!this.isPointInsideBuildingLot(candidate.x, candidate.y, margin)) {
+          return candidate;
+        }
+      }
+    }
+
+    return clampPoint(
+      Math.round(start.x / BLOCK_PITCH) * BLOCK_PITCH,
+      Math.round(start.y / BLOCK_PITCH) * BLOCK_PITCH,
+    );
+  }
+
+  /**
+   * Genera el trazado procedural de las 36 manzanas con una semilla por
+   * incursión: tamaños exteriores variables y subdivisiones en 1-4 lotes
+   * con callejones transitables (o una plaza abierta).
+   */
+  private generateCityLayout(): CityBlockLayout[] {
+    const random = createSeededRandom(this.mapSeed);
+    const rand = (min: number, max: number): number =>
+      min + random() * (max - min);
+    const layouts: CityBlockLayout[] = [];
+
+    const verticalSplit = (rect: CityRect): CityRect[] => {
+      const alley = rand(28, 40);
+      const firstWidth = Math.floor((rect.width - alley) * rand(0.42, 0.58));
+      return [
+        { x: rect.x, y: rect.y, width: firstWidth, height: rect.height },
+        {
+          x: rect.x + firstWidth + alley,
+          y: rect.y,
+          width: rect.width - firstWidth - alley,
+          height: rect.height,
+        },
+      ];
+    };
+
+    const horizontalSplit = (rect: CityRect): CityRect[] => {
+      const alley = rand(28, 40);
+      const firstHeight = Math.floor((rect.height - alley) * rand(0.42, 0.58));
+      return [
+        { x: rect.x, y: rect.y, width: rect.width, height: firstHeight },
+        {
+          x: rect.x,
+          y: rect.y + firstHeight + alley,
+          width: rect.width,
+          height: rect.height - firstHeight - alley,
+        },
+      ];
+    };
+
+    for (let row = 0; row < CITY_GRID; row += 1) {
+      for (let col = 0; col < CITY_GRID; col += 1) {
+        const centerX = BLOCK_PITCH / 2 + col * BLOCK_PITCH;
+        const centerY = BLOCK_PITCH / 2 + row * BLOCK_PITCH;
+        const outerWidth = rand(224, 268);
+        const outerHeight = rand(224, 268);
+        const outer: CityRect = {
+          x: centerX - outerWidth / 2 + rand(-12, 12),
+          y: centerY - outerHeight / 2 + rand(-12, 12),
+          width: outerWidth,
+          height: outerHeight,
+        };
+        const inner: CityRect = {
+          x: outer.x + 8,
+          y: outer.y + 8,
+          width: outer.width - 16,
+          height: outer.height - 16,
+        };
+
+        let lots: CityRect[];
+        let plaza: CityRect | null = null;
+        const roll = random();
+        if (roll < 0.18) {
+          // Manzana compacta: un único edificio principal.
+          lots = [inner];
+        } else if (roll < 0.36) {
+          lots = verticalSplit(inner);
+        } else if (roll < 0.52) {
+          lots = horizontalSplit(inner);
+        } else if (roll < 0.68) {
+          // Cuatro lotes en cuadrícula con callejones en cruz.
+          const alleyX = rand(28, 40);
+          const alleyY = rand(28, 40);
+          const leftWidth = Math.floor(
+            (inner.width - alleyX) * rand(0.42, 0.58),
+          );
+          const topHeight = Math.floor(
+            (inner.height - alleyY) * rand(0.42, 0.58),
+          );
+          const rightWidth = inner.width - leftWidth - alleyX;
+          const bottomHeight = inner.height - topHeight - alleyY;
+          lots = [
+            { x: inner.x, y: inner.y, width: leftWidth, height: topHeight },
+            {
+              x: inner.x + leftWidth + alleyX,
+              y: inner.y,
+              width: rightWidth,
+              height: topHeight,
+            },
+            {
+              x: inner.x,
+              y: inner.y + topHeight + alleyY,
+              width: leftWidth,
+              height: bottomHeight,
+            },
+            {
+              x: inner.x + leftWidth + alleyX,
+              y: inner.y + topHeight + alleyY,
+              width: rightWidth,
+              height: bottomHeight,
+            },
+          ];
+        } else if (roll < 0.84) {
+          // Forma de L: lateral completo + dos lotes apilados.
+          const [left, right] = verticalSplit(inner);
+          lots = [left!, ...horizontalSplit(right!)];
+        } else if (roll < 0.93) {
+          // Tres franjas horizontales.
+          const [first, rest] = horizontalSplit(inner);
+          lots = [first!, ...horizontalSplit(rest!)];
+        } else {
+          // Plaza abierta con dos edificios en esquinas opuestas.
+          const lotWidth = inner.width * rand(0.42, 0.5);
+          const lotHeight = inner.height * rand(0.42, 0.5);
+          const northWest: CityRect = {
+            x: inner.x,
+            y: inner.y,
+            width: lotWidth,
+            height: lotHeight,
+          };
+          const southEast: CityRect = {
+            x: inner.x + inner.width - lotWidth,
+            y: inner.y + inner.height - lotHeight,
+            width: lotWidth,
+            height: lotHeight,
+          };
+          lots = [northWest, southEast];
+          plaza = {
+            x: inner.x + lotWidth * 0.55,
+            y: inner.y + lotHeight * 0.55,
+            width: inner.width - lotWidth * 1.1,
+            height: inner.height - lotHeight * 1.1,
+          };
+        }
+
+        layouts.push({ row, col, outer, lots, plaza });
+      }
+    }
+
+    return layouts;
+  }
+
+  /** Recorre las manzanas generadas y coloca sus edificios y props. */
   private createCityBlocks(): void {
     // Pool por distrito: intactas (0-8) y, solo en una incursión/en disputa,
     // también la dañada (9). Se filtra por texturas realmente extraídas.
@@ -1117,30 +1382,33 @@ export class StreetActionScene extends Phaser.Scene {
     ).filter((key) => this.textures.exists(key));
     this.lastBuildingTextureKey = null;
 
-    for (let row = 0; row < CITY_GRID; row++) {
-      for (let col = 0; col < CITY_GRID; col++) {
-        const centerX = BLOCK_PITCH / 2 + col * BLOCK_PITCH;
-        const centerY = BLOCK_PITCH / 2 + row * BLOCK_PITCH;
-        const color = NEON_COLORS[(col + row * 2) % NEON_COLORS.length]!;
-        const variant = (col * 3 + row * 5 + col * row) % 5;
-
-        this.createBlockVariant(centerX, centerY, variant, color);
-        this.placeBlockProps(centerX, centerY, row, col);
+    for (const layout of this.cityLayout) {
+      const color = NEON_COLORS[(layout.col + layout.row * 2) % NEON_COLORS.length]!;
+      for (const lot of layout.lots) {
+        this.addBuilding(
+          lot.x + lot.width / 2,
+          lot.y + lot.height / 2,
+          lot.width,
+          lot.height,
+          color,
+        );
       }
+      this.placeBlockProps(layout);
     }
   }
 
-  /** Farolas, hidrantes y señales repartidos por las aceras de la manzana. */
-  private placeBlockProps(
-    centerX: number,
-    centerY: number,
-    row: number,
-    col: number,
-  ): void {
-    const edge = BLOCK_SIZE / 2 + SIDEWALK_MARGIN - 8;
+  /** Farolas, hidrantes y señales en los bordes de la manzana generada. */
+  private placeBlockProps(layout: CityBlockLayout): void {
+    const { outer, row, col } = layout;
+    const centerX = outer.x + outer.width / 2;
+    const centerY = outer.y + outer.height / 2;
+    const left = outer.x - SIDEWALK_MARGIN + 8;
+    const right = outer.x + outer.width + SIDEWALK_MARGIN - 8;
+    const top = outer.y - SIDEWALK_MARGIN + 8;
+    const bottom = outer.y + outer.height + SIDEWALK_MARGIN - 8;
 
     if ((row + col) % 2 === 0) {
-      const x = centerX - edge;
+      const x = left;
       const y = centerY - 34;
       this.addProp(PROP_TEXTURE_KEYS.farola, x, y);
       this.add
@@ -1150,24 +1418,20 @@ export class StreetActionScene extends Phaser.Scene {
     }
 
     if ((row + col) % 3 === 0) {
-      this.addProp(
-        PROP_TEXTURE_KEYS.hidrante,
-        centerX + edge,
-        centerY + 44,
-      );
+      this.addProp(PROP_TEXTURE_KEYS.hidrante, right, centerY + 44);
     }
 
     if ((row * 2 + col) % 4 === 0) {
       this.addProp(
         PROP_TEXTURE_KEYS.senal,
         centerX + 26,
-        centerY - edge,
+        top,
       );
     }
 
     if ((row * 5 + col * 3) % 13 === 4) {
       const x = centerX + 54;
-      const y = centerY + edge + 6;
+      const y = bottom + 6;
       this.add
         .image(x, y, PROP_TEXTURE_KEYS.crater)
         .setOrigin(0.5)
@@ -1207,52 +1471,6 @@ export class StreetActionScene extends Phaser.Scene {
   }
 
   /**
-   * Distribuye uno o varios edificios dentro de una manzana de 260x260,
-   * dejando calles y pequeños callejones libres entre ellos.
-   */
-  private createBlockVariant(
-    centerX: number,
-    centerY: number,
-    variant: number,
-    color: number,
-  ): void {
-    const half = BLOCK_SIZE / 2 - 18; // 112px desde el centro de la manzana
-    const span = half * 2; // 224px
-
-    switch (variant) {
-      case 0:
-        // Edificio único que ocupa casi toda la manzana.
-        this.addBuilding(centerX, centerY, span, span, color);
-        break;
-
-      case 1:
-        // Dos edificios apilados con un callejón horizontal.
-        this.addBuilding(centerX, centerY - 56, span, 104, color);
-        this.addBuilding(centerX, centerY + 56, span, 104, color);
-        break;
-
-      case 2:
-        // Dos edificios separados por un callejón vertical.
-        this.addBuilding(centerX - 56, centerY, 104, span, color);
-        this.addBuilding(centerX + 56, centerY, 104, span, color);
-        break;
-
-      case 3:
-        // Manzana en forma de L.
-        this.addBuilding(centerX - 56, centerY, 104, span, color);
-        this.addBuilding(centerX + 56, centerY - 56, 104, 104, color);
-        break;
-
-      default:
-        // Edificio ancho arriba y dos torres abajo.
-        this.addBuilding(centerX, centerY - 56, span, 104, color);
-        this.addBuilding(centerX - 56, centerY + 56, 104, 104, color);
-        this.addBuilding(centerX + 56, centerY + 56, 104, 104, color);
-        break;
-    }
-  }
-
-  /**
    * Selecciona una variante ilustrada al azar del pool del distrito, sin
    * repetir la anterior si hay al menos dos candidatos.
    */
@@ -1274,10 +1492,14 @@ export class StreetActionScene extends Phaser.Scene {
   }
 
   /**
-   * Añade un edificio con colisión en su huella. Si hay una textura ilustrada
-   * disponible en el pool del distrito, dibuja el sprite 2.5D anclado en la
-   * base, con escala proporcional y profundidad según esa base; si no, usa
-   * el respaldo procedural (azotea, fachada y letrero neón).
+   * Añade un edificio en un lote. La colisión estática se crea únicamente
+   * para este edificio y solo cubre su base inferior (nunca el lote ni la
+   * manzana completa), de modo que callejones, patios, plazas y aceras
+   * alrededor queden transitables.
+   *
+   * Si hay una textura ilustrada disponible en el pool del distrito, se
+   * dibuja el sprite 2.5D anclado en la base; si no, se usa el respaldo
+   * procedural (azotea, fachada y letrero neón).
    */
   private addBuilding(
     x: number,
@@ -1289,14 +1511,8 @@ export class StreetActionScene extends Phaser.Scene {
     const baseY = y + height / 2;
     const textureKey = this.pickBuildingTextureKey();
 
-    // La colisión siempre ocupa la huella de la manzana.
-    const building = this.add
-      .rectangle(x, y, width, height, 0x0d1524, textureKey ? 0 : 1)
-      .setDepth(textureKey ? baseY - 0.01 : 2);
-    if (!textureKey) {
-      building.setStrokeStyle(2, color, 0.92);
-    }
-    this.buildings.add(building);
+    let collisionWidth: number;
+    let collisionHeight: number;
 
     if (textureKey) {
       const frame = this.textures.get(textureKey).get();
@@ -1305,11 +1521,28 @@ export class StreetActionScene extends Phaser.Scene {
       const sourceHeight = bounds?.height ?? frame.height;
       // Escala proporcional a la huella, con tope de altura para que las
       // torres altas no invadan en exceso el espacio vertical.
-      const maxHeight = Math.min(300, Math.max(170, height * 1.5));
+      const maxHeight = Phaser.Math.Clamp(height * 1.5, 110, 300);
       const scale = Math.min(
         width / sourceWidth,
         maxHeight / sourceHeight,
       );
+      const visibleWidth = sourceWidth * scale;
+      const visibleHeight = sourceHeight * scale;
+      collisionWidth = visibleWidth * 0.86;
+      collisionHeight = Math.min(visibleHeight * 0.5, height * 0.95);
+
+      const collision = this.add
+        .rectangle(
+          x,
+          baseY - collisionHeight / 2,
+          collisionWidth,
+          collisionHeight,
+          0x000000,
+          0,
+        )
+        .setDepth(baseY - 0.01);
+      this.buildings.add(collision);
+
       this.add
         .image(x, baseY, textureKey)
         .setOrigin(0.5, 1)
@@ -1319,11 +1552,32 @@ export class StreetActionScene extends Phaser.Scene {
       return;
     }
 
-    // Respaldo procedural cuando la rejilla no está disponible.
+    // Respaldo procedural: la colisión también se limita a la base.
+    collisionWidth = width * 0.9;
+    collisionHeight = height * 0.55;
+    const collision = this.add
+      .rectangle(
+        x,
+        baseY - collisionHeight / 2,
+        collisionWidth,
+        collisionHeight,
+        0x000000,
+        0,
+      )
+      .setDepth(baseY - 0.01);
+    this.buildings.add(collision);
+
+    // Halo neón exterior (solo visual).
     this.add
       .rectangle(x, y, width + 14, height + 14, color, 0.07)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setDepth(1);
+
+    // Cuerpo visual procedural del lote completo (sin cuerpo físico).
+    this.add
+      .rectangle(x, y, width, height, 0x0d1524, 1)
+      .setStrokeStyle(2, color, 0.92)
+      .setDepth(2);
 
     this.add
       .rectangle(
@@ -1491,11 +1745,14 @@ export class StreetActionScene extends Phaser.Scene {
     DummyTarget.ensureTexture(this);
     this.dummies = this.physics.add.staticGroup();
 
-    const positions = [
+    const preferredPositions = [
       { x: 800, y: 450 },
       { x: 800, y: 800 },
       { x: 450, y: 800 },
     ];
+    const positions = preferredPositions.map((position) =>
+      this.findOpenWorldPosition(position, 36),
+    );
 
     for (const position of positions) {
       const dummy = new DummyTarget(this, position.x, position.y);
