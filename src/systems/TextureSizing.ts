@@ -25,10 +25,7 @@ const FALLBACK_CHARACTER_SIZE = 48;
 /** Anchura visible de los vehículos en píxeles de mundo. */
 const VEHICLE_VISIBLE_WIDTH = 80;
 
-/** Altura máxima visible de los vehículos en píxeles de mundo, para que
- * todas las vistas (direccionales, dañado, destruido) mantengan el mismo
- * tamaño visual y no cambien de proporción al pasar de una vista a otra. */
-const VEHICLE_VISIBLE_HEIGHT = 44;
+
 
 /** Cuerpo físico común de los vehículos en píxeles de mundo. */
 const VEHICLE_BODY_WIDTH = 52;
@@ -223,21 +220,23 @@ export function applyVehicleSpriteSize(
     return;
   }
 
-  // Tamaño uniforme para todas las vistas: 80x44 px de mundo. La proporción
-  // natural solo afecta al origen (centro de la caja visible), no al tamaño.
+  // Escala proporcional a la relación natural de la vista: todas las vistas
+  // alcanzan ~80 px de ancho, sin deformarse (la altura resultante
+  // refleja la proporción natural de cada vista).
+  const scale = VEHICLE_VISIBLE_WIDTH / bounds.width;
   sprite.setOrigin(
     (bounds.x + bounds.width / 2) / width,
     (bounds.y + bounds.height / 2) / height,
   );
-  sprite.setDisplaySize(VEHICLE_VISIBLE_WIDTH, VEHICLE_VISIBLE_HEIGHT);
+  sprite.setDisplaySize(width * scale, height * scale);
 
   body.updateBounds();
 
-  const bodyWidth = VEHICLE_BODY_WIDTH;
-  const bodyHeight = VEHICLE_BODY_HEIGHT;
+  const bodyWidth = VEHICLE_BODY_WIDTH / scale;
+  const bodyHeight = VEHICLE_BODY_HEIGHT / scale;
   body.setSize(bodyWidth, bodyHeight, false);
   body.setOffset(
-    VEHICLE_VISIBLE_WIDTH * sprite.originX - bodyWidth / 2,
-    VEHICLE_VISIBLE_HEIGHT * sprite.originY - bodyHeight / 2,
+    width * sprite.originX - bodyWidth / 2,
+    height * sprite.originY - bodyHeight / 2,
   );
 }
