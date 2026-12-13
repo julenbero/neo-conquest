@@ -60,7 +60,7 @@ const ENEMY_SIZING: Readonly<Record<string, CharacterSizing>> = {
     bounds: { x: 514, y: 336, width: 1104, height: 1472 },
   },
   enemy_heavy: {
-    visibleHeight: 56,
+    visibleHeight: 54,
     bodyRadius: 14,
     bounds: { x: 522, y: 204, width: 1216, height: 1696 },
   },
@@ -109,13 +109,14 @@ function asBody(
 /**
  * Aplica tamaño visible, origen y cuerpo circular a un personaje.
  * Funciona tanto con los PNG externos como con la textura procedural 48x48.
+ * Devuelve la altura visible resultante en píxeles de mundo.
  */
 function applyCharacterSizing(
   sprite: Phaser.Physics.Arcade.Sprite,
   textureKey: string,
   sizing: CharacterSizing,
   hasExternalArt: boolean,
-): void {
+): number {
   const { width, height } = getFrameSize(sprite, textureKey);
   const body = asBody(sprite);
 
@@ -126,7 +127,7 @@ function applyCharacterSizing(
     const offset = FALLBACK_CHARACTER_SIZE / 2 - sizing.bodyRadius;
     body.updateBounds();
     body.setCircle(sizing.bodyRadius, offset, offset);
-    return;
+    return FALLBACK_CHARACTER_SIZE;
   }
 
   const { bounds } = sizing;
@@ -148,6 +149,8 @@ function applyCharacterSizing(
     width * sprite.originX - sourceRadius,
     height * sprite.originY - sourceRadius,
   );
+
+  return sizing.visibleHeight;
 }
 
 /**
@@ -157,9 +160,9 @@ function applyCharacterSizing(
 export function applyRunnerSpriteSize(
   sprite: Phaser.Physics.Arcade.Sprite,
   textureKey: string,
-): void {
+): number {
   const bounds = RUNNER_ALPHA_BOUNDS[textureKey];
-  applyCharacterSizing(
+  return applyCharacterSizing(
     sprite,
     textureKey,
     {
@@ -173,15 +176,15 @@ export function applyRunnerSpriteSize(
 
 /**
  * Aplica tamaño visible y cuerpo circular a un enemigo. Los `grunt` miden
- * 48px y los `heavy` 56px, con un cuerpo algo mayor para acompañar su
- * resistencia extra.
+ * 48px y los `heavy` 54px, con un cuerpo algo mayor para acompañar su
+ * resistencia extra. Devuelve la altura visible para centrar la barra de vida.
  */
 export function applyEnemySpriteSize(
   sprite: Phaser.Physics.Arcade.Sprite,
   textureKey: string,
-): void {
+): number {
   const sizing = ENEMY_SIZING[textureKey] ?? DEFAULT_ENEMY_SIZING;
-  applyCharacterSizing(
+  return applyCharacterSizing(
     sprite,
     textureKey,
     sizing,

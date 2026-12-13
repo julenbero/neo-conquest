@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import type { PlayerController } from './PlayerController';
 import squadData from '../data/squad.json';
 import { MUZZLE_FLASH_TEXTURE_KEY } from './TextureGenerator';
 import type { WeaponConfig, WeaponState } from '../types/combat';
@@ -134,7 +135,7 @@ function loadWeaponConfig(weaponId?: unknown): WeaponConfig {
  */
 export class WeaponSystem {
   private readonly scene: Phaser.Scene;
-  private readonly player: Phaser.Physics.Arcade.Sprite;
+  private readonly player: PlayerController;
   private weaponConfig: WeaponConfig;
   private weaponState: WeaponState;
   private readonly bullets: Phaser.Physics.Arcade.Group;
@@ -163,7 +164,7 @@ export class WeaponSystem {
     graphics.destroy();
   }
 
-  constructor(scene: Phaser.Scene, player: Phaser.Physics.Arcade.Sprite) {
+  constructor(scene: Phaser.Scene, player: PlayerController) {
     this.scene = scene;
     this.player = player;
     this.weaponConfig = loadWeaponConfig(
@@ -397,7 +398,7 @@ export class WeaponSystem {
       -this.weaponConfig.spread / 2,
       this.weaponConfig.spread / 2,
     );
-    const shotAngle = this.player.rotation + spreadOffset;
+    const shotAngle = this.player.aimAngle + spreadOffset;
     const muzzleX = this.player.x + Math.cos(shotAngle) * MUZZLE_OFFSET;
     const muzzleY = this.player.y + Math.sin(shotAngle) * MUZZLE_OFFSET;
 

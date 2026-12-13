@@ -118,10 +118,10 @@ class Enemy extends Phaser.Physics.Arcade.Sprite {
 
     this.setDepth(y);
     this.setCollideWorldBounds(true);
-    applyEnemySpriteSize(this, textureKey);
+    const visibleHeight = applyEnemySpriteSize(this, textureKey);
 
-    // La barra se coloca justo por encima de la silueta visible.
-    this.barOffset = this.displayHeight * this.originY + ENEMY_BAR_GAP;
+    // La barra queda centrada justo por encima de la silueta visible.
+    this.barOffset = visibleHeight / 2 + ENEMY_BAR_GAP;
 
     this.patrolA = new Phaser.Math.Vector2(x, y - ENEMY_PATROL_RANGE);
     this.patrolB = new Phaser.Math.Vector2(x, y + ENEMY_PATROL_RANGE);
@@ -491,7 +491,7 @@ export class EnemyAISystem {
       target.x,
       target.y,
     );
-    enemy.setRotation(angle);
+    this.faceAngle(enemy, angle);
 
     if (distance > ENEMY_MAX_ENGAGE_DISTANCE) {
       enemy.setVelocity(
@@ -546,11 +546,20 @@ export class EnemyAISystem {
       enemy.patrolTarget.y,
     );
 
-    enemy.setRotation(angle);
+    this.faceAngle(enemy, angle);
     enemy.setVelocity(
       Math.cos(angle) * ENEMY_PATROL_SPEED,
       Math.sin(angle) * ENEMY_PATROL_SPEED,
     );
+  }
+
+  /**
+   * Vista 2.5D: el enemigo nunca gira hasta quedar de cabeza. Mantiene su
+   * postura vertical y solo voltea horizontalmente hacia donde apunta.
+   */
+  private faceAngle(enemy: Enemy, angle: number): void {
+    enemy.setRotation(0);
+    enemy.setFlipX(angle < -Math.PI / 2 || angle > Math.PI / 2);
   }
 
   private tryFire(

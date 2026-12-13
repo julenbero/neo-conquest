@@ -9,6 +9,7 @@ import { EnemyAISystem } from '../systems/EnemyAISystem';
 import {
   PROP_TEXTURE_KEYS,
   TextureGenerator,
+  preloadExternalSprites,
 } from '../systems/TextureGenerator';
 import { HudOverlay } from '../ui/HudOverlay';
 import {
@@ -310,6 +311,15 @@ export class StreetActionScene extends Phaser.Scene {
     }
 
     this.resolutionPending = false;
+  }
+
+  /**
+   * Precarga los sprites ilustrados externos también aquí, de modo que la
+   * escena de acción funcione aunque se inicie sin pasar por StrategyScene.
+   * Si ya están cargados, no se vuelven a descargar.
+   */
+  preload(): void {
+    preloadExternalSprites(this);
   }
 
   create(): void {
@@ -788,8 +798,10 @@ export class StreetActionScene extends Phaser.Scene {
     this.shieldAura.clear();
     if (this.player.isShieldActive(now)) {
       const halfArc = Math.PI / 3;
-      const start = origin.rotation - halfArc;
-      const end = origin.rotation + halfArc;
+      const facing =
+        origin === this.player ? this.player.aimAngle : origin.rotation;
+      const start = facing - halfArc;
+      const end = facing + halfArc;
 
       this.shieldAura.lineStyle(4, 0x22d3ee, 0.9);
       this.shieldAura.beginPath();

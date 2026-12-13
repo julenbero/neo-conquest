@@ -28,6 +28,47 @@ export const VEHICLE_TEXTURE_KEYS = {
 
 export const VEHICLE_TEXTURE_KEY = VEHICLE_TEXTURE_KEYS.armored;
 
+/**
+ * Sprites ilustrados opcionales de `public/assets/sprites`. Cada clave es una
+ * imagen individual: nunca se cargan como hoja de frames ni se recortan por
+ * rejilla; si el archivo no existe, `TextureGenerator` dibuja el respaldo.
+ */
+export const EXTERNAL_SPRITE_BASE = 'assets/sprites';
+
+export const EXTERNAL_SPRITE_FILES: Readonly<Record<string, string>> = {
+  [RUNNER_TEXTURE_KEYS.rex]: 'runner_rex.png',
+  [RUNNER_TEXTURE_KEYS.val]: 'runner_val.png',
+  [RUNNER_TEXTURE_KEYS.kai]: 'runner_kai.png',
+  [RUNNER_TEXTURE_KEYS.chip]: 'runner_chip.png',
+  [VEHICLE_TEXTURE_KEYS.armored]: 'vehicle_armored.png',
+  [VEHICLE_TEXTURE_KEYS.police]: 'vehicle_police.png',
+  [ENEMY_TEXTURES[0]]: 'enemy_grunt.png',
+  [ENEMY_TEXTURES[1]]: 'enemy_heavy.png',
+};
+
+/**
+ * Encola con `load.image` los sprites externos que aún no existan. Se llama
+ * desde `preload()` de cualquier escena: si otra escena ya los cargó, no se
+ * vuelven a descargar. Los archivos ausentes se avisan y quedan cubiertos por
+ * las texturas procedurales.
+ */
+export function preloadExternalSprites(scene: Phaser.Scene): void {
+  for (const [key, file] of Object.entries(EXTERNAL_SPRITE_FILES)) {
+    if (!scene.textures.exists(key)) {
+      scene.load.image(key, `${EXTERNAL_SPRITE_BASE}/${file}`);
+    }
+  }
+
+  scene.load.on(
+    Phaser.Loader.Events.FILE_LOAD_ERROR,
+    (file: Phaser.Loader.File) => {
+      console.warn(
+        `[assets] ${file.src} no disponible; se usará la textura procedural.`,
+      );
+    },
+  );
+}
+
 /** Props urbanos decorativos. */
 export const PROP_TEXTURE_KEYS = {
   farola: 'farola',

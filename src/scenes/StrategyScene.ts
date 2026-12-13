@@ -14,6 +14,7 @@ import {
   type IncursionResult,
   type StrategyMapData,
 } from '../types/strategy';
+import { preloadExternalSprites } from '../systems/TextureGenerator';
 
 /** Marco exterior del teatro de operaciones. */
 const MAP_FRAME = { x: 40, y: 96, width: 832, height: 524 };
@@ -38,19 +39,6 @@ const REINFORCEMENT_POINTS_PER_TURN = 3;
 
 /** Guarnición inicial al conquistar un distrito. */
 const CONQUERED_GARRISON = 4;
-
-/** Sprites ilustrados opcionales cargados desde `public/assets/sprites`. */
-const EXTERNAL_SPRITE_BASE = 'assets/sprites';
-const EXTERNAL_SPRITES: Readonly<Record<string, string>> = {
-  runner_rex: 'runner_rex.png',
-  runner_val: 'runner_val.png',
-  runner_kai: 'runner_kai.png',
-  runner_chip: 'runner_chip.png',
-  vehicle_armored: 'vehicle_armored.png',
-  vehicle_police: 'vehicle_police.png',
-  enemy_grunt: 'enemy_grunt.png',
-  enemy_heavy: 'enemy_heavy.png',
-};
 
 /** Retícula de calles/manzanas dibujada dentro de cada territorio. */
 const CITY_STEP = 26;
@@ -426,20 +414,7 @@ export class StrategyScene extends Phaser.Scene {
    * avisa y `TextureGenerator` dibuja la textura procedural de reserva.
    */
   preload(): void {
-    for (const [key, file] of Object.entries(EXTERNAL_SPRITES)) {
-      if (!this.textures.exists(key)) {
-        this.load.image(key, `${EXTERNAL_SPRITE_BASE}/${file}`);
-      }
-    }
-
-    this.load.on(
-      Phaser.Loader.Events.FILE_LOAD_ERROR,
-      (file: Phaser.Loader.File) => {
-        console.warn(
-          `[assets] ${file.src} no disponible; se usará la textura procedural.`,
-        );
-      },
-    );
+    preloadExternalSprites(this);
   }
 
   create(): void {

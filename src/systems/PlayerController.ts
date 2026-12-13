@@ -187,9 +187,10 @@ export function loadRunnerProfiles(): RunnerProfile[] {
 /**
  * PlayerController
  *
- * Jugador cenital controlado con WASD. El sprite apunta hacia el puntero del
- * mundo con un giro suavizado y su cuerpo físico es circular. Mantiene el
- * estado de los 4 runners del escuadrón y permite alternar el activo.
+ * Jugador cenital controlado con WASD. En vista 2.5D el sprite se mantiene de
+ * pie y solo voltea a izquierda/derecha según el apuntado; `aimAngle` conserva
+ * el ángulo real para las armas y efectos. Mantiene el estado de los 4 runners
+ * del escuadrón y permite alternar el activo.
  */
 export class PlayerController extends Phaser.Physics.Arcade.Sprite {
   private readonly keys: MovementKeys;
@@ -202,6 +203,7 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
   private moveSpeed: number;
   private shieldUntil = 0;
   private sprintUntil = 0;
+  private currentAimAngle = 0;
 
   constructor(scene: Phaser.Scene, x: number, y: number) {
     super(scene, x, y, loadRunnerProfiles()[0]!.textureKey);
@@ -239,6 +241,14 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
   /** Perfil del runner actualmente controlado. */
   get activeProfile(): RunnerProfile {
     return this.profiles[this.activeRunnerIndex]!;
+  }
+
+  /**
+   * Ángulo de apuntado en radianes. Es independiente de la orientación 2.5D
+   * del sprite (que se mantiene de pie y solo se voltea horizontalmente).
+   */
+  get aimAngle(): number {
+    return this.currentAimAngle;
   }
 
   /** Estado (HP/escudo) del runner activo. */
@@ -494,10 +504,17 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
     );
     const maxStep = TURN_SPEED * (delta / 1000);
 
-    this.rotation = Phaser.Math.Angle.RotateTo(
-      this.rotation,
+    this.currentAimAngle = Phaser.Math.Angle.RotateTo(
+      this.currentAimAngle,
       targetAngle,
       maxStep,
+    );
+
+    // Vista 2.5D: nada de giros de 360° que dejen al runner de cabeza.
+    // Conserva su postura vertical y solo mira a izquierda o derecha.
+    this.setRotation(0);
+    this.setFlipX(
+      this.currentAimAngle < -Math.PI / 2 || this.currentAimAngle > Math.PI / 2,
     );
   }
 }
