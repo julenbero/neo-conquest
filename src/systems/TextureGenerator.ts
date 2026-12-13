@@ -1850,7 +1850,7 @@ export class TextureGenerator {
         frames: Array.from({ length: CROWD_FRAMES_PER_ROW }, (_, frame) => ({
           key: crowdTextureKey(row, frame),
         })),
-        frameRate: 9,
+        frameRate: 16,
         repeat: -1,
       });
     }

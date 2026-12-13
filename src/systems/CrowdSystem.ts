@@ -22,9 +22,9 @@ const SHOT_PANIC_RADIUS = 430;
 const VEHICLE_PANIC_RADIUS = 240;
 const FIRE_PANIC_RADIUS = 190;
 const THREAT_SCAN_INTERVAL_MS = 150;
-const WANDERING_ACCELERATION = 140;
-const PANIC_ACCELERATION = 650;
-const RECOVERING_ACCELERATION = 180;
+const WANDERING_ACCELERATION = 110;
+const PANIC_ACCELERATION = 430;
+const RECOVERING_ACCELERATION = 160;
 const PANIC_PHRASES = ['¡FUEGO!', '¡CORRAN!', '¡AYUDA!', '¡PELIGRO!'] as const;
 
 export interface CrowdFireEffectPoint {
@@ -238,6 +238,15 @@ export class CrowdSystem {
         );
         hopOffset = Math.sin(progress * Math.PI) * entity.hopHeight;
       }
+      const frameKey = entity.sprite.anims.currentFrame?.frame?.name;
+      const frameBounds = frameKey ? getGridSpriteBounds(frameKey) : undefined;
+      if (frameBounds) {
+        const frameHeight = entity.sprite.frame.height;
+        entity.sprite.setOrigin(
+          0.5,
+          (frameBounds.y + frameBounds.height) / frameHeight,
+        );
+      }
       entity.sprite.setPosition(groundX, groundY - hopOffset);
       entity.sprite.setDepth(groundY);
       entity.shadow.setPosition(groundX, groundY + 2);
@@ -345,8 +354,8 @@ export class CrowdSystem {
         postureStep,
       );
       sprite.setScale(
-        entity.baseScale * (1 + 0.04 * entity.postureBlend),
-        entity.baseScale * (1 - 0.07 * entity.postureBlend),
+        entity.baseScale * (1 + 0.02 * entity.postureBlend),
+        entity.baseScale * (1 - 0.03 * entity.postureBlend),
       );
 
       entity.indicator
@@ -358,9 +367,13 @@ export class CrowdSystem {
 
       const currentSpeed = entity.velocity.length();
       if (entity.state === 'panicked') {
-        sprite.anims.timeScale = Phaser.Math.Clamp(1.55 + currentSpeed / 900, 1.6, 2);
+        sprite.anims.timeScale = Phaser.Math.Clamp(
+          1.5 + currentSpeed / 650,
+          1.6,
+          2.05,
+        );
       } else {
-        sprite.anims.timeScale = Phaser.Math.Clamp(currentSpeed / 36, 0.9, 1.05);
+        sprite.anims.timeScale = Phaser.Math.Clamp(currentSpeed / 34, 0.75, 1.05);
       }
     }
   }
