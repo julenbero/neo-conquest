@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import squadData from '../data/squad.json';
+import { MUZZLE_FLASH_TEXTURE_KEY } from './TextureGenerator';
 import type { WeaponConfig, WeaponState } from '../types/combat';
 
 const BULLET_TEXTURE_KEY = 'bullet-neon';
@@ -14,7 +15,17 @@ const BULLET_POOL_SIZE = 80;
 const PROJECTILE_SPEED_SCALE = 10;
 
 /** Distancia desde el centro del jugador hasta la boca del arma. */
-const MUZZLE_OFFSET = 22;
+const MUZZLE_OFFSET = 26;
+
+/** Probabilidad y multiplicador de un impacto crítico. */
+const CRIT_CHANCE = 0.18;
+const CRIT_MULTIPLIER = 1.6;
+
+/** Información de daño de un proyectil que impacta en un objetivo. */
+export interface WeaponHit {
+  damage: number;
+  crit: boolean;
+}
 
 const DEFAULT_WEAPON: WeaponConfig = {
   id: 'wpn_default',
@@ -225,7 +236,10 @@ export class WeaponSystem {
    */
   registerTargetCollisions(
     targets: Phaser.Physics.Arcade.StaticGroup | Phaser.Physics.Arcade.Group,
-    onHit: (target: Phaser.GameObjects.GameObject) => void,
+    onHit: (
+      target: Phaser.GameObjects.GameObject,
+      hit: WeaponHit,
+    ) => void,
   ): void {
     this.scene.physics.add.overlap(
       this.bullets,
@@ -237,10 +251,19 @@ export class WeaponSystem {
         }
 
         const target = this.resolveHitTarget(bullet, ...collisionTargets);
+        const rawDamage = bullet.getData('damage') as number | undefined;
+        const hit: WeaponHit = {
+          damage:
+            typeof rawDamage === 'number' && Number.isFinite(rawDamage)
+              ? rawDamage
+              : this.weaponConfig.damage,
+          crit: bullet.getData('crit') === true,
+        };
+
         this.despawnBullet(bullet);
 
         if (target) {
-          onHit(target);
+          onHit(target, hit);
         }
       },
       (...collisionTargets) => this.canBulletCollide(...collisionTargets),
@@ -407,17 +430,44 @@ export class WeaponSystem {
       .setRotation(shotAngle)
       .setDepth(9)
       .setBlendMode(Phaser.BlendModes.ADD);
+    const crit = Math.random() < CRIT_CHANCE;
+    const damage = Math.round(
+      this.weaponConfig.damage * (crit ? CRIT_MULTIPLIER : 1),
+    );
+
     bullet.setData('originX', muzzleX);
     bullet.setData('originY', muzzleY);
     bullet.setData('range', this.weaponConfig.range);
-    bullet.setData('damage', this.weaponConfig.damage);
+    bullet.setData('damage', damage);
+    bullet.setData('crit', crit);
 
     body.setVelocity(
       Math.cos(shotAngle) * this.weaponConfig.projectileSpeed,
       Math.sin(shotAngle) * this.weaponConfig.projectileSpeed,
     );
 
+    this.spawnMuzzleFlash(muzzleX, muzzleY, shotAngle);
+
     return true;
+  }
+
+  /** Destello breve en la boca del arma al disparar. */
+  private spawnMuzzleFlash(x: number, y: number, angle: number): void {
+    const flash = this.scene.add
+      .image(x, y, MUZZLE_FLASH_TEXTURE_KEY)
+      .setRotation(angle)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(y + 2)
+      .setScale(0.85);
+
+    this.scene.tweens.add({
+      targets: flash,
+      alpha: 0,
+      scale: 1.5,
+      duration: 90,
+      ease: 'Quad.easeOut',
+      onComplete: () => flash.destroy(),
+    });
   }
 
   /** Recicla balas que salen del mundo o superan el alcance del arma. */

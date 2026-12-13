@@ -1,6 +1,9 @@
 import Phaser from 'phaser';
 import { PlayerController } from './PlayerController';
-import { VEHICLE_TEXTURE_KEY } from './TextureGenerator';
+import {
+  PROP_TEXTURE_KEYS,
+  VEHICLE_TEXTURE_KEY,
+} from './TextureGenerator';
 
 const VEHICLE_BODY_WIDTH = 52;
 const VEHICLE_BODY_HEIGHT = 26;
@@ -37,6 +40,11 @@ const NITRO_TRAIL_FADE_MS = 320;
 const VEHICLE_MAX_HP = 300;
 const VEHICLE_HIT_FLASH_MS = 70;
 
+/** A partir de este porcentaje de vida el vehículo humea y arde. */
+const VEHICLE_DAMAGE_RATIO = 0.4;
+const VEHICLE_FIRE_INTERVAL_MS = 120;
+const VEHICLE_SMOKE_INTERVAL_MS = 240;
+
 interface VehicleKeys {
   up: Phaser.Input.Keyboard.Key;
   down: Phaser.Input.Keyboard.Key;
@@ -63,6 +71,8 @@ export class VehicleSystem {
   private hp = VEHICLE_MAX_HP;
   private wrecked = false;
   private hitFlashTimer?: Phaser.Time.TimerEvent;
+  private fireAccumulator = 0;
+  private smokeAccumulator = 0;
 
   constructor(
     scene: Phaser.Scene,
@@ -75,7 +85,7 @@ export class VehicleSystem {
     this.player = player;
 
     this.vehicle = scene.physics.add.sprite(x, y, VEHICLE_TEXTURE_KEY);
-    this.vehicle.setDepth(8);
+    this.vehicle.setDepth(y);
     this.vehicle.setCollideWorldBounds(true);
     this.vehicle.setImmovable(true);
 
@@ -185,6 +195,83 @@ export class VehicleSystem {
     } else {
       this.nitroTrailAccumulator = 0;
     }
+
+    // Y-sorting 2.5D y efectos de avería con poca vida.
+    this.vehicle.setDepth(this.vehicle.y);
+    this.updateDamageEffects(delta);
+  }
+
+  /** Humo y llamas cuando la integridad del vehículo es baja. */
+  private updateDamageEffects(delta: number): void {
+    const ratio = this.hp / VEHICLE_MAX_HP;
+
+    if (this.wrecked || ratio > VEHICLE_DAMAGE_RATIO) {
+      this.fireAccumulator = 0;
+      this.smokeAccumulator = 0;
+      return;
+    }
+
+    this.fireAccumulator += delta;
+    this.smokeAccumulator += delta;
+
+    while (this.fireAccumulator >= VEHICLE_FIRE_INTERVAL_MS) {
+      this.fireAccumulator -= VEHICLE_FIRE_INTERVAL_MS;
+      this.spawnFire();
+    }
+
+    while (this.smokeAccumulator >= VEHICLE_SMOKE_INTERVAL_MS) {
+      this.smokeAccumulator -= VEHICLE_SMOKE_INTERVAL_MS;
+      this.spawnSmoke();
+    }
+  }
+
+  private spawnFire(): void {
+    const angle = this.vehicle.rotation;
+    const x =
+      this.vehicle.x - Math.cos(angle) * 14 + Phaser.Math.Between(-5, 5);
+    const y =
+      this.vehicle.y - Math.sin(angle) * 14 + Phaser.Math.Between(-5, 5);
+
+    const flame = this.scene.add
+      .image(x, y, PROP_TEXTURE_KEYS.fuego)
+      .setOrigin(0.5, 0.85)
+      .setDepth(this.vehicle.y + 2)
+      .setScale(Phaser.Math.FloatBetween(0.5, 0.9))
+      .setAlpha(0.92)
+      .setRotation(Phaser.Math.FloatBetween(-0.4, 0.4))
+      .setBlendMode(Phaser.BlendModes.ADD);
+
+    this.scene.tweens.add({
+      targets: flame,
+      y: y - 10,
+      scale: 0.2,
+      alpha: 0,
+      duration: 280,
+      ease: 'Cubic.easeOut',
+      onComplete: () => flame.destroy(),
+    });
+  }
+
+  private spawnSmoke(): void {
+    const angle = this.vehicle.rotation;
+    const x =
+      this.vehicle.x - Math.cos(angle) * 10 + Phaser.Math.Between(-6, 6);
+    const y =
+      this.vehicle.y - Math.sin(angle) * 10 + Phaser.Math.Between(-6, 6);
+
+    const smoke = this.scene.add
+      .circle(x, y, Phaser.Math.Between(4, 7), 0x64748b, 0.4)
+      .setDepth(this.vehicle.y + 1);
+
+    this.scene.tweens.add({
+      targets: smoke,
+      y: y - Phaser.Math.Between(18, 30),
+      scale: Phaser.Math.FloatBetween(2.2, 3.2),
+      alpha: 0,
+      duration: Phaser.Math.Between(620, 900),
+      ease: 'Cubic.easeOut',
+      onComplete: () => smoke.destroy(),
+    });
   }
 
   /** Deja una estela de fantasmas neón mientras el nitro está activo. */

@@ -6,13 +6,20 @@ import {
 import { VehicleSystem } from '../systems/VehicleSystem';
 import { WeaponSystem } from '../systems/WeaponSystem';
 import { EnemyAISystem } from '../systems/EnemyAISystem';
-import { TextureGenerator } from '../systems/TextureGenerator';
+import {
+  PROP_TEXTURE_KEYS,
+  TextureGenerator,
+} from '../systems/TextureGenerator';
 import { HudOverlay } from '../ui/HudOverlay';
 import {
   SQUAD_SNAPSHOT_KEY,
   type IncursionData,
   type SquadSnapshot,
 } from '../types/strategy';
+import {
+  COMBAT_DAMAGE_EVENT,
+  type CombatDamageEvent,
+} from '../types/combat';
 
 const WORLD_WIDTH = 2400;
 const WORLD_HEIGHT = 2400;
@@ -31,12 +38,31 @@ const CITY_GRID = 6;
 
 const NEON_COLORS = [0x22d3ee, 0xff2bd6, 0xa855f7];
 
+/** Ancho de la acera que invade la calzada en cada manzana. */
+const SIDEWALK_MARGIN = 22;
+
+/** Medidas de los pasos de cebra en las intersecciones. */
+const CROSSWALK_BAND = 30;
+const CROSSWALK_STRIPE = 6;
+const CROSSWALK_GAP = 5;
+
+/** Letreros neón que se reparten entre las fachadas. */
+const BUILDING_SIGNS = ['DINER', 'TACTICAL', 'NEXUS', 'RAMEN', 'HOTEL'];
+
+/** Capas fijas por encima de cualquier sprite ordenado por Y. */
+const DEPTH_ABILITY_FX = 15000;
+const DEPTH_FLOATING_TEXT = 16000;
+const DEPTH_NOTICE_BACK = 30000;
+const DEPTH_NOTICE = 30001;
+const DEPTH_SCENE_LABEL = 30002;
+
 /** Dummies de prueba: objetivo estático con barra de vida. */
 const DUMMY_TEXTURE_KEY = 'dummy-target';
 const DUMMY_SIZE = 26;
 const DUMMY_HP = 140;
 const DUMMY_BAR_WIDTH = 34;
 const DUMMY_BAR_HEIGHT = 5;
+const DUMMY_BAR_DEPTH = 14000;
 
 /** Daño por atropello: requiere velocidad mínima y escala con la velocidad. */
 const VEHICLE_RAM_MIN_SPEED = 150;
@@ -103,12 +129,12 @@ class DummyTarget extends Phaser.Physics.Arcade.Sprite {
     super(scene, x, y, DUMMY_TEXTURE_KEY);
     scene.add.existing(this);
 
-    this.setDepth(9);
+    this.setDepth(y);
 
     this.barBack = scene.add
       .rectangle(x, y - 24, DUMMY_BAR_WIDTH, DUMMY_BAR_HEIGHT, 0x0b0f19, 0.92)
       .setStrokeStyle(1, 0x64748b, 0.9)
-      .setDepth(11);
+      .setDepth(DUMMY_BAR_DEPTH);
 
     this.barFill = scene.add
       .rectangle(
@@ -120,7 +146,7 @@ class DummyTarget extends Phaser.Physics.Arcade.Sprite {
         1,
       )
       .setOrigin(0, 0.5)
-      .setDepth(12);
+      .setDepth(DUMMY_BAR_DEPTH + 1);
   }
 
   /** Indica si el dummy sigue vivo (activo y con HP). */
@@ -350,11 +376,8 @@ export class StreetActionScene extends Phaser.Scene {
     );
     this.weaponSystem.registerTargetCollisions(
       this.enemyAiSystem.enemyGroup,
-      (target) => {
-        this.enemyAiSystem.applyBulletDamage(
-          target,
-          this.weaponSystem.config.damage,
-        );
+      (target, hit) => {
+        this.enemyAiSystem.applyBulletDamage(target, hit.damage, hit.crit);
       },
     );
 
@@ -363,8 +386,23 @@ export class StreetActionScene extends Phaser.Scene {
     this.createResolutionNotice();
     this.hud = new HudOverlay(this.game.canvas);
 
+    const handleDamage = (event: CombatDamageEvent): void => {
+      this.spawnDamageText(event);
+    };
+    this.events.on(COMBAT_DAMAGE_EVENT, handleDamage);
+
+    // Tras la física del frame, ajusta el Y-sorting con la posición final.
+    const syncDepths = (): void => {
+      this.player.setDepth(this.player.y);
+      this.vehicleSystem.sprite.setDepth(this.vehicleSystem.sprite.y);
+      this.enemyAiSystem.syncDepths();
+    };
+    this.events.on(Phaser.Scenes.Events.POST_UPDATE, syncDepths);
+
     // El HUD es DOM y el escuadrón persiste: se guarda y se limpia al salir.
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.events.off(COMBAT_DAMAGE_EVENT, handleDamage);
+      this.events.off(Phaser.Scenes.Events.POST_UPDATE, syncDepths);
       this.saveSquadSnapshot();
       this.hud.destroy();
     });
@@ -391,7 +429,7 @@ export class StreetActionScene extends Phaser.Scene {
       .rectangle(width / 2, height / 2, 560, 92, 0x020617, 0.92)
       .setStrokeStyle(1, 0x22d3ee, 0.6)
       .setScrollFactor(0)
-      .setDepth(198)
+      .setDepth(DEPTH_NOTICE_BACK)
       .setVisible(false);
 
     this.resolutionNotice = this.add
@@ -404,7 +442,7 @@ export class StreetActionScene extends Phaser.Scene {
       })
       .setOrigin(0.5)
       .setScrollFactor(0)
-      .setDepth(200)
+      .setDepth(DEPTH_NOTICE)
       .setVisible(false);
   }
 
@@ -665,6 +703,7 @@ export class StreetActionScene extends Phaser.Scene {
         continue;
       }
 
+      this.emitDamage(dummy.x, dummy.y, VAL_EMP_DAMAGE, false);
       dummy.applyDamage(VAL_EMP_DAMAGE);
       dummy.applyStun(400);
     }
@@ -689,7 +728,7 @@ export class StreetActionScene extends Phaser.Scene {
       .circle(x, y, VAL_EMP_RADIUS, color, 0)
       .setStrokeStyle(4, color, 0.85)
       .setBlendMode(Phaser.BlendModes.ADD)
-      .setDepth(20)
+      .setDepth(DEPTH_ABILITY_FX)
       .setScale(0.08)
       .setAlpha(0);
 
@@ -708,21 +747,21 @@ export class StreetActionScene extends Phaser.Scene {
   private createAbilityVisuals(): void {
     this.shieldAura = this.add
       .graphics()
-      .setDepth(11)
+      .setDepth(DEPTH_ABILITY_FX)
       .setBlendMode(Phaser.BlendModes.ADD);
 
     this.sprintAura = this.add
       .circle(0, 0, 24, 0xa855f7, 0)
       .setStrokeStyle(2, 0xa855f7, 0.85)
       .setBlendMode(Phaser.BlendModes.ADD)
-      .setDepth(9)
+      .setDepth(DEPTH_ABILITY_FX)
       .setVisible(false);
 
     this.chipAura = this.add
       .circle(0, 0, 34, 0x22c55e, 0.14)
       .setStrokeStyle(2, 0x22c55e, 0.75)
       .setBlendMode(Phaser.BlendModes.ADD)
-      .setDepth(9)
+      .setDepth(DEPTH_ABILITY_FX)
       .setVisible(false);
   }
 
@@ -787,47 +826,206 @@ export class StreetActionScene extends Phaser.Scene {
     }
   }
 
-  /** Pinta el asfalto, la cuadrícula sutil y las líneas de las calles. */
+  /** Pinta el asfalto, las aceras, las líneas viales y los pasos de cebra. */
   private drawGround(): void {
     const ground = this.add.graphics();
     ground.setDepth(0);
 
     // Asfalto base.
-    ground.fillStyle(0x0b0f19, 1);
+    ground.fillStyle(0x070b14, 1);
     ground.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
 
-    // Superficie algo más clara en las calles interiores.
-    ground.fillStyle(0x0f172a, 0.55);
+    // Calzada algo más clara en las calles interiores.
+    ground.fillStyle(0x0f172a, 0.6);
     for (let i = 1; i <= CITY_GRID - 1; i++) {
       const axis = i * BLOCK_PITCH;
       ground.fillRect(axis - ROAD_WIDTH / 2, 0, ROAD_WIDTH, WORLD_HEIGHT);
       ground.fillRect(0, axis - ROAD_WIDTH / 2, WORLD_WIDTH, ROAD_WIDTH);
     }
 
-    // Cuadrícula menor, muy sutil.
-    ground.lineStyle(1, 0x334155, 0.16);
-    for (let x = 0; x <= WORLD_WIDTH; x += 40) {
-      ground.lineBetween(x, 0, x, WORLD_HEIGHT);
-    }
-    for (let y = 0; y <= WORLD_HEIGHT; y += 40) {
-      ground.lineBetween(0, y, WORLD_WIDTH, y);
-    }
+    this.drawSidewalks(ground);
+    this.drawLaneMarkings(ground);
+    this.drawCrosswalks(ground);
+  }
 
-    // Cuadrícula mayor con tinte cian.
-    ground.lineStyle(1, 0x22d3ee, 0.07);
-    for (let x = 0; x <= WORLD_WIDTH; x += 200) {
-      ground.lineBetween(x, 0, x, WORLD_HEIGHT);
-    }
-    for (let y = 0; y <= WORLD_HEIGHT; y += 200) {
-      ground.lineBetween(0, y, WORLD_WIDTH, y);
-    }
+  /** Aceras con losas, bordillo exterior y junta interior de cada manzana. */
+  private drawSidewalks(ground: Phaser.GameObjects.Graphics): void {
+    const sidewalk = BLOCK_SIZE + SIDEWALK_MARGIN * 2;
+    const half = sidewalk / 2;
+    const inner = BLOCK_SIZE / 2;
 
-    // Línea discontinua central de cada calle.
-    ground.lineStyle(2, 0x22d3ee, 0.22);
+    for (let row = 0; row < CITY_GRID; row++) {
+      for (let col = 0; col < CITY_GRID; col++) {
+        const cx = BLOCK_PITCH / 2 + col * BLOCK_PITCH;
+        const cy = BLOCK_PITCH / 2 + row * BLOCK_PITCH;
+        const left = cx - half;
+        const top = cy - half;
+
+        // Solera de la acera.
+        ground.fillStyle(0x1b2434, 1);
+        ground.fillRoundedRect(left, top, sidewalk, sidewalk, 12);
+
+        // Bordillo exterior, filo neón y junta con el edificio.
+        ground.lineStyle(2, 0x334155, 0.9);
+        ground.strokeRoundedRect(left, top, sidewalk, sidewalk, 12);
+        ground.lineStyle(1, 0x22d3ee, 0.1);
+        ground.strokeRoundedRect(
+          left + 4,
+          top + 4,
+          sidewalk - 8,
+          sidewalk - 8,
+          9,
+        );
+        ground.lineStyle(1, 0x0b1220, 0.85);
+        ground.strokeRoundedRect(
+          cx - inner,
+          cy - inner,
+          BLOCK_SIZE,
+          BLOCK_SIZE,
+          6,
+        );
+
+        // Losas de la acera en las cuatro bandas perimetrales.
+        ground.lineStyle(1, 0x0b1220, 0.45);
+        for (let seam = -half + 14; seam < half; seam += 24) {
+          if (seam > -inner && seam < inner) {
+            continue;
+          }
+
+          ground.lineBetween(cx + seam, top + 3, cx + seam, cy - inner - 3);
+          ground.lineBetween(
+            cx + seam,
+            cy + inner + 3,
+            cx + seam,
+            top + sidewalk - 3,
+          );
+          ground.lineBetween(left + 3, cy + seam, cx - inner - 3, cy + seam);
+          ground.lineBetween(
+            cx + inner + 3,
+            cy + seam,
+            left + sidewalk - 3,
+            cy + seam,
+          );
+        }
+      }
+    }
+  }
+
+  /** Pintura vial: bordes de calzada sólidos y línea central discontinua. */
+  private drawLaneMarkings(ground: Phaser.GameObjects.Graphics): void {
+    const asphaltHalf = ROAD_WIDTH / 2 - SIDEWALK_MARGIN;
+
     for (let i = 1; i <= CITY_GRID - 1; i++) {
       const axis = i * BLOCK_PITCH;
-      this.drawDashedLine(ground, axis, 0, axis, WORLD_HEIGHT);
-      this.drawDashedLine(ground, 0, axis, WORLD_WIDTH, axis);
+
+      for (const offset of [-asphaltHalf + 5, asphaltHalf - 5]) {
+        this.drawRoadPaint(ground, true, axis, offset, 0xe2e8f0, 0.16, false);
+        this.drawRoadPaint(ground, false, axis, offset, 0xe2e8f0, 0.16, false);
+      }
+
+      this.drawRoadPaint(ground, true, axis, 0, 0x22d3ee, 0.24, true);
+      this.drawRoadPaint(ground, false, axis, 0, 0x22d3ee, 0.24, true);
+    }
+  }
+
+  /** Dibuja una línea vial dejando libres las intersecciones. */
+  private drawRoadPaint(
+    graphics: Phaser.GameObjects.Graphics,
+    vertical: boolean,
+    axis: number,
+    offset: number,
+    color: number,
+    alpha: number,
+    dashed: boolean,
+  ): void {
+    const length = vertical ? WORLD_HEIGHT : WORLD_WIDTH;
+    const paintLength = dashed ? 18 : 40;
+    const gapLength = dashed ? 16 : 0;
+    const exclusion = ROAD_WIDTH / 2 + CROSSWALK_BAND + 12;
+
+    graphics.lineStyle(2, color, alpha);
+
+    for (let start = 0; start < length; start += paintLength + gapLength) {
+      const end = Math.min(start + paintLength, length);
+      const middle = (start + end) / 2;
+      const nearest = Math.round(middle / BLOCK_PITCH) * BLOCK_PITCH;
+
+      if (Math.abs(middle - nearest) < exclusion) {
+        continue;
+      }
+
+      if (vertical) {
+        graphics.lineBetween(axis + offset, start, axis + offset, end);
+      } else {
+        graphics.lineBetween(start, axis + offset, end, axis + offset);
+      }
+    }
+  }
+
+  /** Pasos de cebra en los cuatro accesos de cada intersección. */
+  private drawCrosswalks(ground: Phaser.GameObjects.Graphics): void {
+    const asphaltHalf = ROAD_WIDTH / 2 - SIDEWALK_MARGIN;
+    const bandOffset = asphaltHalf + CROSSWALK_BAND / 2 + 6;
+
+    for (let gy = 1; gy <= CITY_GRID - 1; gy++) {
+      for (let gx = 1; gx <= CITY_GRID - 1; gx++) {
+        const ix = gx * BLOCK_PITCH;
+        const iy = gy * BLOCK_PITCH;
+
+        this.drawCrosswalkBand(
+          ground,
+          ix,
+          iy - bandOffset,
+          true,
+          asphaltHalf,
+        );
+        this.drawCrosswalkBand(
+          ground,
+          ix,
+          iy + bandOffset,
+          true,
+          asphaltHalf,
+        );
+        this.drawCrosswalkBand(
+          ground,
+          ix - bandOffset,
+          iy,
+          false,
+          asphaltHalf,
+        );
+        this.drawCrosswalkBand(
+          ground,
+          ix + bandOffset,
+          iy,
+          false,
+          asphaltHalf,
+        );
+      }
+    }
+  }
+
+  private drawCrosswalkBand(
+    ground: Phaser.GameObjects.Graphics,
+    cx: number,
+    cy: number,
+    stripesHorizontal: boolean,
+    halfSpan: number,
+  ): void {
+    ground.fillStyle(0xe2e8f0, 0.55);
+    const span = halfSpan * 2 - 8;
+    const bandStart = -CROSSWALK_BAND / 2;
+    const bandEnd = CROSSWALK_BAND / 2;
+
+    for (
+      let offset = bandStart;
+      offset + CROSSWALK_STRIPE <= bandEnd;
+      offset += CROSSWALK_STRIPE + CROSSWALK_GAP
+    ) {
+      if (stripesHorizontal) {
+        ground.fillRect(cx - span / 2, cy + offset, span, CROSSWALK_STRIPE);
+      } else {
+        ground.fillRect(cx + offset, cy - span / 2, CROSSWALK_STRIPE, span);
+      }
     }
   }
 
@@ -841,8 +1039,85 @@ export class StreetActionScene extends Phaser.Scene {
         const variant = (col * 3 + row * 5 + col * row) % 5;
 
         this.createBlockVariant(centerX, centerY, variant, color);
+        this.placeBlockProps(centerX, centerY, row, col);
       }
     }
+  }
+
+  /** Farolas, hidrantes y señales repartidos por las aceras de la manzana. */
+  private placeBlockProps(
+    centerX: number,
+    centerY: number,
+    row: number,
+    col: number,
+  ): void {
+    const edge = BLOCK_SIZE / 2 + SIDEWALK_MARGIN - 8;
+
+    if ((row + col) % 2 === 0) {
+      const x = centerX - edge;
+      const y = centerY - 34;
+      this.addProp(PROP_TEXTURE_KEYS.farola, x, y);
+      this.add
+        .ellipse(x, y + 2, 78, 50, 0xffd166, 0.05)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(1);
+    }
+
+    if ((row + col) % 3 === 0) {
+      this.addProp(
+        PROP_TEXTURE_KEYS.hidrante,
+        centerX + edge,
+        centerY + 44,
+      );
+    }
+
+    if ((row * 2 + col) % 4 === 0) {
+      this.addProp(
+        PROP_TEXTURE_KEYS.senal,
+        centerX + 26,
+        centerY - edge,
+      );
+    }
+
+    if ((row * 5 + col * 3) % 13 === 4) {
+      const x = centerX + 54;
+      const y = centerY + edge + 6;
+      this.add
+        .image(x, y, PROP_TEXTURE_KEYS.crater)
+        .setOrigin(0.5)
+        .setDepth(1);
+
+      const flame = this.addProp(
+        PROP_TEXTURE_KEYS.fuego,
+        x + 8,
+        y - 4,
+        0.9,
+      );
+      this.tweens.add({
+        targets: flame,
+        alpha: { from: 0.6, to: 1 },
+        scaleX: { from: 0.8, to: 1.05 },
+        scaleY: { from: 0.85, to: 1.12 },
+        duration: 520,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
+    }
+  }
+
+  /** Añade un prop anclado por la base y ordenado por su posición Y. */
+  private addProp(
+    key: string,
+    x: number,
+    y: number,
+    scale = 1,
+  ): Phaser.GameObjects.Image {
+    return this.add
+      .image(x, y, key)
+      .setOrigin(0.5, 0.9)
+      .setScale(scale)
+      .setDepth(y);
   }
 
   /**
@@ -892,7 +1167,8 @@ export class StreetActionScene extends Phaser.Scene {
   }
 
   /**
-   * Añade un edificio rectangular con borde neón y su cuerpo físico estático.
+   * Añade un edificio con cuerpo físico estático, azotea detallada y una
+   * fachada frontal en 2.5D con ventanas iluminadas y letrero neón.
    */
   private addBuilding(
     x: number,
@@ -915,49 +1191,163 @@ export class StreetActionScene extends Phaser.Scene {
 
     this.buildings.add(building);
 
-    // Detalle interior y tira de luz en la azotea.
+    // Volumen interior y tira de luz en la azotea.
     this.add
-      .rectangle(x, y, Math.max(width - 18, 0), Math.max(height - 18, 0), 0x000000, 0)
+      .rectangle(
+        x,
+        y,
+        Math.max(width - 18, 0),
+        Math.max(height - 18, 0),
+        0x000000,
+        0,
+      )
       .setStrokeStyle(1, color, 0.18)
       .setDepth(3);
 
     const stripWidth = Math.min(56, width * 0.35);
     this.add
-      .rectangle(x - width / 2 + 14, y - height / 2 + 14, stripWidth, 3, color, 0.65)
+      .rectangle(
+        x - width / 2 + 14,
+        y - height / 2 + 14,
+        stripWidth,
+        3,
+        color,
+        0.65,
+      )
       .setOrigin(0, 0.5)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setDepth(4);
+
+    this.addBuildingFacade(x, y + height / 2, width, color);
+    this.addRooftopDetails(x, y, width, height, color);
   }
 
-  /** Dibuja una línea discontinua entre dos puntos. */
-  private drawDashedLine(
-    graphics: Phaser.GameObjects.Graphics,
-    x1: number,
-    y1: number,
-    x2: number,
-    y2: number,
+  /** Fachada frontal con cornisa neón, ventanas y letrero comercial. */
+  private addBuildingFacade(
+    x: number,
+    bottom: number,
+    width: number,
+    color: number,
   ): void {
-    const dashLength = 18;
-    const gapLength = 16;
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    const length = Math.hypot(dx, dy);
+    const facadeHeight = 26;
 
-    if (length === 0) {
-      return;
+    // Muro frontal en ligera perspectiva.
+    this.add
+      .rectangle(x, bottom + 11, width, facadeHeight, 0x070c16, 1)
+      .setStrokeStyle(1, 0x1e293b, 0.9)
+      .setDepth(3.4);
+
+    // Cornisa neón bajo el techo.
+    this.add
+      .rectangle(x, bottom + 1, width, 3, color, 0.9)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(4.2);
+
+    // Ventanas iluminadas de la fachada.
+    const columns = Math.max(3, Math.floor(width / 24));
+    const step = width / columns;
+    const seed = Math.round(Math.abs(x) + Math.abs(bottom));
+
+    for (let i = 0; i < columns; i += 1) {
+      const wx = x - width / 2 + step * (i + 0.5);
+      const lit = (seed + i * 7) % 4 !== 0;
+      const windowColor =
+        (seed + i) % 5 === 0
+          ? 0xffd166
+          : (seed + i) % 3 === 0
+            ? 0xff2bd6
+            : 0x7dd3fc;
+
+      this.add
+        .rectangle(
+          wx,
+          bottom + 20,
+          Math.min(9, step - 8),
+          6,
+          lit ? windowColor : 0x0f172a,
+          lit ? 0.9 : 0.55,
+        )
+        .setDepth(4.3);
     }
 
-    const ux = dx / length;
-    const uy = dy / length;
+    // Letrero neón bajo el techo.
+    if (width >= 100) {
+      const sign =
+        BUILDING_SIGNS[
+          Math.abs(
+            Math.round(x / 100) + Math.round(bottom / 100),
+          ) % BUILDING_SIGNS.length
+        ]!;
+      const cssColor = `#${color.toString(16).padStart(6, '0')}`;
 
-    for (let offset = 0; offset < length; offset += dashLength + gapLength) {
-      const end = Math.min(offset + dashLength, length);
-      graphics.lineBetween(
-        x1 + ux * offset,
-        y1 + uy * offset,
-        x1 + ux * end,
-        y1 + uy * end,
-      );
+      this.add
+        .rectangle(
+          x,
+          bottom + 10,
+          Math.min(width - 12, 70),
+          11,
+          0x050912,
+          0.92,
+        )
+        .setDepth(4.35);
+
+      this.add
+        .text(x, bottom + 10, sign, {
+          fontFamily: 'monospace',
+          fontSize: '9px',
+          color: cssColor,
+          fontStyle: 'bold',
+        })
+        .setOrigin(0.5)
+        .setDepth(4.4)
+        .setShadow(0, 0, cssColor, 6, true, true);
+    }
+  }
+
+  /** Pequeños detalles de azotea para reforzar el volumen de los edificios. */
+  private addRooftopDetails(
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    color: number,
+  ): void {
+    const seed = Math.round(Math.abs(x) + Math.abs(y));
+
+    if (width >= 150 && height >= 120) {
+      const unitWidth = 26;
+      const unitHeight = 18;
+      const ux = x + ((seed % 3) - 1) * width * 0.18;
+      const uy = y - height * 0.12;
+
+      this.add
+        .rectangle(ux, uy, unitWidth, unitHeight, 0x111827, 1)
+        .setStrokeStyle(1, 0x334155, 0.9)
+        .setDepth(3.5);
+      this.add
+        .rectangle(
+          ux,
+          uy,
+          unitWidth - 8,
+          unitHeight - 8,
+          color,
+          0.18,
+        )
+        .setDepth(3.6);
+    }
+
+    if (seed % 5 === 0) {
+      const antennaX = x - width * 0.28;
+      const antennaY = y - height * 0.28;
+
+      this.add
+        .rectangle(antennaX, antennaY, 2, 22, 0x475569, 0.9)
+        .setOrigin(0.5, 1)
+        .setDepth(3.5);
+      this.add
+        .circle(antennaX, antennaY - 22, 2, 0xff2bd6, 0.9)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(3.6);
     }
   }
 
@@ -990,10 +1380,14 @@ export class StreetActionScene extends Phaser.Scene {
 
   /** Conecta jugador, balas y vehículo con los dummies. */
   private connectDummyCollisions(): void {
-    this.weaponSystem.registerTargetCollisions(this.dummies, (target) => {
-      const dummy = target as DummyTarget;
-      dummy.applyDamage(this.weaponSystem.config.damage);
-    });
+    this.weaponSystem.registerTargetCollisions(
+      this.dummies,
+      (target, hit) => {
+        const dummy = target as DummyTarget;
+        this.emitDamage(dummy.x, dummy.y, hit.damage, hit.crit);
+        dummy.applyDamage(hit.damage);
+      },
+    );
 
     // El jugador a pie no puede atravesar ni caminar sobre un dummy vivo.
     this.physics.add.collider(
@@ -1042,7 +1436,77 @@ export class StreetActionScene extends Phaser.Scene {
         ? dummy.hp
         : Math.max(1, Math.round(speed * VEHICLE_RAM_DAMAGE_PER_SPEED));
 
+    this.emitDamage(
+      dummy.x,
+      dummy.y,
+      damage,
+      speed >= VEHICLE_RAM_INSTANT_SPEED,
+    );
     dummy.applyDamage(damage);
+  }
+
+  /** Solicita un número flotante de daño a través del evento de escena. */
+  private emitDamage(
+    x: number,
+    y: number,
+    amount: number,
+    crit: boolean,
+  ): void {
+    this.events.emit(COMBAT_DAMAGE_EVENT, {
+      x,
+      y,
+      amount,
+      crit,
+    });
+  }
+
+  /** Número de daño que asciende y se desvanece sobre el impacto. */
+  private spawnDamageText(event: CombatDamageEvent): void {
+    const amount = Math.max(1, Math.round(event.amount));
+    const label = event.crit ? `-${amount} CRIT` : `-${amount}`;
+    const text = this.add
+      .text(
+        event.x + Phaser.Math.Between(-6, 6),
+        event.y - 28,
+        label,
+        {
+          fontFamily: 'monospace',
+          fontSize: event.crit ? '18px' : '15px',
+          color: event.crit ? '#fbbf24' : '#ff6b6b',
+          fontStyle: 'bold',
+          stroke: '#1a0505',
+          strokeThickness: 3,
+        },
+      )
+      .setOrigin(0.5)
+      .setDepth(DEPTH_FLOATING_TEXT)
+      .setScale(0.6);
+
+    text.setShadow(
+      0,
+      0,
+      event.crit ? '#fbbf24' : '#ef4444',
+      event.crit ? 8 : 5,
+      true,
+      true,
+    );
+
+    this.tweens.add({
+      targets: text,
+      y: event.y - 78,
+      scale: event.crit ? 1.15 : 1,
+      duration: 720,
+      ease: 'Cubic.easeOut',
+      onComplete: () => text.destroy(),
+    });
+
+    this.tweens.add({
+      targets: text,
+      alpha: 0,
+      delay: 360,
+      duration: 360,
+      ease: 'Cubic.easeIn',
+    });
   }
 
   /** Vuelca el estado del juego en el HUD táctico. */
@@ -1057,6 +1521,7 @@ export class StreetActionScene extends Phaser.Scene {
         return {
           index,
           name: profile.name.toUpperCase(),
+          role: profile.roleLabel.toUpperCase(),
           color: `#${profile.color.toString(16).padStart(6, '0')}`,
           active: index === this.player.activeRunnerNumber - 1,
           hp: state.hp,
@@ -1064,6 +1529,7 @@ export class StreetActionScene extends Phaser.Scene {
           shield: state.shield,
           maxShield: profile.maxShield,
           abilityReady: ability.ready,
+          abilityName: ability.name.toUpperCase(),
           abilityCooldown: ability.cooldownRemaining,
         };
       }),
@@ -1074,6 +1540,16 @@ export class StreetActionScene extends Phaser.Scene {
       vehicleHp: this.vehicleSystem.integrity,
       vehicleMaxHp: this.vehicleSystem.maxIntegrity,
       enemiesRemaining: this.enemyAiSystem.remaining,
+      heat:
+        this.enemyAiSystem.initial > 0
+          ? Phaser.Math.Clamp(
+              1 -
+                this.enemyAiSystem.remaining /
+                  this.enemyAiSystem.initial,
+              0,
+              1,
+            )
+          : 0,
       weaponName: this.weaponSystem.config.name,
       districtName: this.incursionData?.districtName ?? 'Sector 07 // Calle',
     });
@@ -1084,26 +1560,26 @@ export class StreetActionScene extends Phaser.Scene {
     const { width } = this.scale;
 
     this.add
-      .text(width / 2, 34, 'NEO-DISTRICT CONQUEST', {
+      .text(width / 2, 56, 'NEO-DISTRICT CONQUEST', {
         fontFamily: 'monospace',
-        fontSize: '28px',
+        fontSize: '22px',
         color: '#22d3ee',
         align: 'center',
       })
       .setOrigin(0.5)
       .setScrollFactor(0)
       .setShadow(0, 0, '#22d3ee', 8, true, true)
-      .setDepth(100);
+      .setDepth(DEPTH_SCENE_LABEL);
 
     this.add
-      .text(width / 2, 66, 'StreetActionScene', {
+      .text(width / 2, 80, 'COMBATE URBANO // 2.5D', {
         fontFamily: 'monospace',
-        fontSize: '16px',
-        color: '#64748b',
+        fontSize: '11px',
+        color: '#475569',
         align: 'center',
       })
       .setOrigin(0.5)
       .setScrollFactor(0)
-      .setDepth(100);
+      .setDepth(DEPTH_SCENE_LABEL);
   }
 }

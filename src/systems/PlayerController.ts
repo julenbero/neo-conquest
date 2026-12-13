@@ -451,6 +451,9 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
   }
 
   update(delta: number): void {
+    // Y-sorting 2.5D: el runner se dibuja según su posición vertical.
+    this.setDepth(this.y);
+
     if (!this.controlsEnabled) {
       return;
     }

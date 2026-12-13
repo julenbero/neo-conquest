@@ -1,7 +1,11 @@
 import Phaser from 'phaser';
 import { PlayerController } from './PlayerController';
 import { VehicleSystem } from './VehicleSystem';
-import { ENEMY_TEXTURES } from './TextureGenerator';
+import {
+  ENEMY_TEXTURES,
+  MUZZLE_FLASH_TEXTURE_KEY,
+} from './TextureGenerator';
+import { COMBAT_DAMAGE_EVENT } from '../types/combat';
 
 /** Texturas y medidas de los enemigos. */
 const ENEMY_BULLET_TEXTURE_KEY = 'enemy-bullet';
@@ -10,8 +14,10 @@ const ENEMY_BODY_OFFSET = 13;
 const ENEMY_MAX_HP = 100;
 const ENEMY_BAR_WIDTH = 32;
 const ENEMY_BAR_HEIGHT = 4;
-const ENEMY_BAR_OFFSET = 30;
+const ENEMY_BAR_OFFSET = 32;
 const ENEMY_HIT_FLASH_MS = 80;
+/** Las barras de vida quedan siempre por encima del mundo con Y-sorting. */
+const ENEMY_BAR_DEPTH = 14000;
 
 /** IA: detección, patrulla y combate. */
 const ENEMY_DETECTION_RADIUS = 420;
@@ -89,7 +95,7 @@ class Enemy extends Phaser.Physics.Arcade.Sprite {
     scene.add.existing(this);
     scene.physics.add.existing(this);
 
-    this.setDepth(9);
+    this.setDepth(y);
     this.setCollideWorldBounds(true);
     this.setCircle(
       ENEMY_BODY_RADIUS,
@@ -111,7 +117,7 @@ class Enemy extends Phaser.Physics.Arcade.Sprite {
         0.92,
       )
       .setStrokeStyle(1, 0x64748b, 0.9)
-      .setDepth(11);
+      .setDepth(ENEMY_BAR_DEPTH);
 
     this.barFill = scene.add
       .rectangle(
@@ -123,7 +129,7 @@ class Enemy extends Phaser.Physics.Arcade.Sprite {
         1,
       )
       .setOrigin(0, 0.5)
-      .setDepth(12);
+      .setDepth(ENEMY_BAR_DEPTH + 1);
   }
 
   get isAlive(): boolean {
@@ -219,6 +225,7 @@ export class EnemyAISystem {
   private readonly vehicleSystem: VehicleSystem;
   private readonly enemies: Phaser.Physics.Arcade.Group;
   private readonly bullets: Phaser.Physics.Arcade.Group;
+  private readonly initialEnemyCount: number;
 
   constructor(
     scene: Phaser.Scene,
@@ -245,6 +252,7 @@ export class EnemyAISystem {
       1,
       SPAWN_POINTS.length,
     );
+    this.initialEnemyCount = total;
 
     for (let index = 0; index < total; index += 1) {
       const spawn = SPAWN_POINTS[index]!;
@@ -295,6 +303,12 @@ export class EnemyAISystem {
 
         if (!this.vehicleSystem.isDriving) {
           this.player.takeDamage(ENEMY_BULLET_DAMAGE);
+          this.emitDamage(
+            this.player.x,
+            this.player.y,
+            ENEMY_BULLET_DAMAGE,
+            false,
+          );
           scene.cameras.main.shake(60, 0.002);
         }
       },
@@ -314,6 +328,12 @@ export class EnemyAISystem {
 
         if (this.vehicleSystem.isDriving) {
           this.vehicleSystem.takeDamage(ENEMY_BULLET_DAMAGE);
+          this.emitDamage(
+            this.vehicleSystem.sprite.x,
+            this.vehicleSystem.sprite.y,
+            ENEMY_BULLET_DAMAGE,
+            false,
+          );
         }
       },
       (...targets) => this.canBulletCollide(...targets),
@@ -330,14 +350,32 @@ export class EnemyAISystem {
     return this.enemies.countActive(true);
   }
 
+  /** Enemigos desplegados al inicio, para el medidor de Heat. */
+  get initial(): number {
+    return this.initialEnemyCount;
+  }
+
+  /** Sincroniza la profundidad Y-sorting con la posición final del frame. */
+  syncDepths(): void {
+    for (const child of this.enemies.getChildren()) {
+      const enemy = child as Enemy;
+      if (enemy.active) {
+        enemy.setDepth(enemy.y);
+      }
+    }
+  }
+
   /** Aplica daño de una bala del jugador a un enemigo del grupo. */
   applyBulletDamage(
     target: Phaser.GameObjects.GameObject,
     amount: number,
+    crit = false,
   ): void {
     if (!(target instanceof Enemy)) {
       return;
     }
+
+    this.emitDamage(target.x, target.y, amount, crit);
 
     if (target.applyDamage(amount)) {
       this.spawnDeathEffect(target.x, target.y);
@@ -361,6 +399,7 @@ export class EnemyAISystem {
       }
 
       enemy.stun(ENEMY_STUN_MS);
+      this.emitDamage(enemy.x, enemy.y, damage, false);
 
       if (enemy.applyDamage(damage)) {
         this.spawnDeathEffect(enemy.x, enemy.y);
@@ -395,6 +434,7 @@ export class EnemyAISystem {
 
       if (now < enemy.stunUntil) {
         enemy.setVelocity(0, 0);
+        enemy.setDepth(enemy.y);
         continue;
       }
 
@@ -411,6 +451,9 @@ export class EnemyAISystem {
       } else {
         this.updatePatrol(enemy);
       }
+
+      // Y-sorting 2.5D tras mover al enemigo en este frame.
+      enemy.setDepth(enemy.y);
     }
 
     this.recycleBullets();
@@ -540,6 +583,28 @@ export class EnemyAISystem {
       .setDepth(12)
       .setBlendMode(Phaser.BlendModes.ADD);
     bullet.setData('expireAt', now + ENEMY_BULLET_LIFETIME_MS);
+
+    this.spawnMuzzleFlash(muzzleX, muzzleY, angle);
+  }
+
+  /** Destello rojizo en la boca del rifle enemigo. */
+  private spawnMuzzleFlash(x: number, y: number, angle: number): void {
+    const flash = this.scene.add
+      .image(x, y, MUZZLE_FLASH_TEXTURE_KEY)
+      .setRotation(angle)
+      .setTint(0xff8a3d)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(y + 2)
+      .setScale(0.7);
+
+    this.scene.tweens.add({
+      targets: flash,
+      alpha: 0,
+      scale: 1.2,
+      duration: 90,
+      ease: 'Quad.easeOut',
+      onComplete: () => flash.destroy(),
+    });
   }
 
   /** Atropello: daña según la velocidad, sin importar el lado del impacto. */
@@ -562,9 +627,26 @@ export class EnemyAISystem {
         ? enemy.hp
         : Math.max(1, Math.round(speed * RAM_DAMAGE_PER_SPEED));
 
+    this.emitDamage(enemy.x, enemy.y, damage, speed >= RAM_INSTANT_SPEED);
+
     if (enemy.applyDamage(damage)) {
       this.spawnDeathEffect(enemy.x, enemy.y);
     }
+  }
+
+  /** Solicita a la escena un número flotante de daño. */
+  private emitDamage(
+    x: number,
+    y: number,
+    amount: number,
+    crit: boolean,
+  ): void {
+    this.scene.events.emit(COMBAT_DAMAGE_EVENT, {
+      x,
+      y,
+      amount,
+      crit,
+    });
   }
 
   private recycleBullets(): void {

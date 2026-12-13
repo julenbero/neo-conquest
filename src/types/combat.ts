@@ -37,3 +37,15 @@ export interface WeaponState {
   /** Momento en el que finaliza la recarga en curso. */
   reloadEndsAt: number;
 }
+
+/** Evento de escena que solicita un número flotante de daño. */
+export const COMBAT_DAMAGE_EVENT = 'combat:damage';
+
+/** Datos de un impacto para el feedback visual de daño. */
+export interface CombatDamageEvent {
+  x: number;
+  y: number;
+  amount: number;
+  /** Los críticos se muestran en amarillo y con la etiqueta CRIT. */
+  crit: boolean;
+}
