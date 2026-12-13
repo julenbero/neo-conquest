@@ -15,17 +15,20 @@ import {
   type StrategyMapData,
 } from '../types/strategy';
 
-/** Zona del mapa donde se proyectan las coordenadas de los distritos. */
-const MAP_AREA = { left: 120, right: 820, top: 200, bottom: 590 };
+/** Marco exterior del teatro de operaciones. */
+const MAP_FRAME = { x: 40, y: 96, width: 832, height: 524 };
 
-/** Panel lateral fijo de detalles. */
-const PANEL_X = 916;
-const PANEL_WIDTH = 348;
-const PANEL_TOP = 104;
-const PANEL_BOTTOM = 676;
+/** Límites donde se recortan los territorios (interior del marco). */
+const MAP_BOUNDS = { left: 48, top: 104, right: 864, bottom: 612 };
 
-const NODE_RADIUS = 24;
-const NODE_GLOW_RADIUS = 34;
+/** Zona donde se proyectan los centros de los distritos. */
+const MAP_AREA = { left: 150, right: 780, top: 180, bottom: 560 };
+
+/** Columna lateral de paneles. */
+const RAIL_X = 892;
+const RAIL_WIDTH = 364;
+const DETAIL_PANEL = { y: 96, height: 412 };
+const ACTIONS_PANEL = { y: 520, height: 152 };
 
 const FONT_FAMILY = 'monospace';
 const PLAYER_FALLBACK_COLOR = '#94a3b8';
@@ -36,15 +39,22 @@ const REINFORCEMENT_POINTS_PER_TURN = 3;
 /** Guarnición inicial al conquistar un distrito. */
 const CONQUERED_GARRISON = 4;
 
+/** Retícula de calles/manzanas dibujada dentro de cada territorio. */
+const CITY_STEP = 26;
+
 interface DistrictView {
   district: District;
   color: number;
-  glow: Phaser.GameObjects.Arc;
-  core: Phaser.GameObjects.Arc;
-  innerRing: Phaser.GameObjects.Arc;
-  badge: Phaser.GameObjects.Arc;
+  points: Phaser.Math.Vector2[];
+  polygon: Phaser.Geom.Polygon;
+  center: Phaser.Math.Vector2;
+  territory: Phaser.GameObjects.Graphics;
+  outline: Phaser.GameObjects.Graphics;
+  emblem: Phaser.GameObjects.Graphics;
+  code: Phaser.GameObjects.Text;
+  troops: Phaser.GameObjects.Text;
   name: Phaser.GameObjects.Text;
-  garrison: Phaser.GameObjects.Text;
+  hovered: boolean;
 }
 
 interface ActionButton {
@@ -56,6 +66,10 @@ function toColor(cssColor: string): number {
   return Phaser.Display.Color.HexStringToColor(cssColor).color;
 }
 
+function toCss(color: number): string {
+  return `#${color.toString(16).padStart(6, '0')}`;
+}
+
 /** Copia un distrito para conservar intacto el estado inicial del JSON. */
 function cloneDistrict(district: District): District {
   return {
@@ -64,6 +78,261 @@ function cloneDistrict(district: District): District {
     coordinates: { ...district.coordinates },
     commander: { ...district.commander },
   };
+}
+
+/** Hash estable para que la irregularidad de los territorios no cambie. */
+function hashString(value: string): number {
+  let hash = 2166136261;
+
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+
+  return hash >>> 0;
+}
+
+function polygonArea(points: Phaser.Math.Vector2[]): number {
+  let area = 0;
+
+  for (let index = 0; index < points.length; index += 1) {
+    const current = points[index]!;
+    const next = points[(index + 1) % points.length]!;
+    area += current.x * next.y - next.x * current.y;
+  }
+
+  return area / 2;
+}
+
+/** Recorta un polígono convexo por el semiplano `nx*x + ny*y <= c`. */
+function clipHalfPlane(
+  points: Phaser.Math.Vector2[],
+  nx: number,
+  ny: number,
+  c: number,
+): Phaser.Math.Vector2[] {
+  if (points.length === 0) {
+    return [];
+  }
+
+  const result: Phaser.Math.Vector2[] = [];
+  const inside = (point: Phaser.Math.Vector2): boolean =>
+    nx * point.x + ny * point.y <= c + 1e-6;
+
+  for (let index = 0; index < points.length; index += 1) {
+    const current = points[index]!;
+    const next = points[(index + 1) % points.length]!;
+    const currentInside = inside(current);
+    const nextInside = inside(next);
+
+    if (currentInside) {
+      result.push(current);
+    }
+
+    if (currentInside !== nextInside) {
+      const dx = next.x - current.x;
+      const dy = next.y - current.y;
+      const denominator = nx * dx + ny * dy;
+
+      if (Math.abs(denominator) > 1e-9) {
+        const t = (c - nx * current.x - ny * current.y) / denominator;
+        result.push(
+          new Phaser.Math.Vector2(current.x + dx * t, current.y + dy * t),
+        );
+      }
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Celda de Voronoi del distrito recortada al marco del mapa: así los
+ * territorios encajan entre sí como un tablero tipo Risk.
+ */
+function computeVoronoiCell(
+  site: Phaser.Math.Vector2,
+  sites: Phaser.Math.Vector2[],
+  bounds: { left: number; top: number; right: number; bottom: number },
+): Phaser.Math.Vector2[] {
+  let cell: Phaser.Math.Vector2[] = [
+    new Phaser.Math.Vector2(bounds.left, bounds.top),
+    new Phaser.Math.Vector2(bounds.right, bounds.top),
+    new Phaser.Math.Vector2(bounds.right, bounds.bottom),
+    new Phaser.Math.Vector2(bounds.left, bounds.bottom),
+  ];
+
+  for (const other of sites) {
+    if (other.x === site.x && other.y === site.y) {
+      continue;
+    }
+
+    const nx = 2 * (other.x - site.x);
+    const ny = 2 * (other.y - site.y);
+    const c =
+      other.x * other.x +
+      other.y * other.y -
+      site.x * site.x -
+      site.y * site.y;
+
+    cell = clipHalfPlane(cell, nx, ny, c);
+
+    if (cell.length < 3) {
+      break;
+    }
+  }
+
+  return cell;
+}
+
+/**
+ * Encoge la celda hacia su centro con una pequeña variación por vértice:
+ * crea la sensación de territorios irregulares con juntas oscuras.
+ */
+function buildTerritoryPolygon(
+  cell: Phaser.Math.Vector2[],
+  districtId: string,
+): Phaser.Math.Vector2[] {
+  if (cell.length < 3) {
+    return cell;
+  }
+
+  let centerX = 0;
+  let centerY = 0;
+
+  for (const point of cell) {
+    centerX += point.x;
+    centerY += point.y;
+  }
+
+  centerX /= cell.length;
+  centerY /= cell.length;
+
+  const hash = hashString(districtId);
+  const points = cell.map((point, index) => {
+    const wobble = ((hash >>> ((index * 3) % 24)) & 0x7) / 7;
+    const factor = 0.93 + wobble * 0.035;
+    return new Phaser.Math.Vector2(
+      centerX + (point.x - centerX) * factor,
+      centerY + (point.y - centerY) * factor,
+    );
+  });
+
+  if (polygonArea(points) < 0) {
+    points.reverse();
+  }
+
+  return points;
+}
+
+/** Recorta un segmento contra un polígono convexo en sentido antihorario. */
+function clipSegmentToPolygon(
+  points: Phaser.Math.Vector2[],
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): [number, number, number, number] | null {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+
+  for (let index = 0; index < points.length; index += 1) {
+    const a = points[index]!;
+    const b = points[(index + 1) % points.length]!;
+    const ex = b.x - a.x;
+    const ey = b.y - a.y;
+    const numerator = ex * (y1 - a.y) - ey * (x1 - a.x);
+    const denominator = ex * dy - ey * dx;
+
+    if (Math.abs(denominator) < 1e-9) {
+      if (numerator < -1e-6) {
+        return null;
+      }
+      continue;
+    }
+
+    const t = -numerator / denominator;
+
+    if (denominator > 0) {
+      if (t > t0) {
+        t0 = t;
+      }
+    } else if (t < t1) {
+      t1 = t;
+    }
+
+    if (t0 > t1) {
+      return null;
+    }
+  }
+
+  return [x1 + dx * t0, y1 + dy * t0, x1 + dx * t1, y1 + dy * t1];
+}
+
+/** Distancia desde el centro hasta el borde del polígono en una dirección. */
+function rayBoundaryDistance(
+  points: Phaser.Math.Vector2[],
+  cx: number,
+  cy: number,
+  dx: number,
+  dy: number,
+): number {
+  let best = 0;
+
+  for (let index = 0; index < points.length; index += 1) {
+    const a = points[index]!;
+    const b = points[(index + 1) % points.length]!;
+    const ex = b.x - a.x;
+    const ey = b.y - a.y;
+    const denominator = dx * ey - dy * ex;
+
+    if (Math.abs(denominator) < 1e-9) {
+      continue;
+    }
+
+    const rx = a.x - cx;
+    const ry = a.y - cy;
+    const t = (rx * ey - ry * ex) / denominator;
+
+    if (t <= 0) {
+      continue;
+    }
+
+    const px = cx + dx * t;
+    const py = cy + dy * t;
+    const u =
+      Math.abs(ex) > Math.abs(ey) ? (px - a.x) / ex : (py - a.y) / ey;
+
+    if (u >= -1e-6 && u <= 1 + 1e-6) {
+      best = Math.max(best, t);
+    }
+  }
+
+  return best;
+}
+
+function regularPolygon(
+  cx: number,
+  cy: number,
+  radius: number,
+  sides: number,
+  rotation = 0,
+): Phaser.Math.Vector2[] {
+  const points: Phaser.Math.Vector2[] = [];
+
+  for (let index = 0; index < sides; index += 1) {
+    const angle = rotation + (Math.PI * 2 * index) / sides;
+    points.push(
+      new Phaser.Math.Vector2(
+        cx + Math.cos(angle) * radius,
+        cy + Math.sin(angle) * radius,
+      ),
+    );
+  }
+
+  return points;
 }
 
 const strategyData = districtsData as unknown as StrategyMapData;
@@ -77,8 +346,9 @@ const INITIAL_DISTRICTS: District[] = strategyData.districts.map(cloneDistrict);
 /**
  * StrategyScene
  *
- * Mapa estratégico de Neo-Andes Megacity: distritos interactivos conectados
- * por rutas, coloreados por facción y con panel lateral de detalles.
+ * Mapa estratégico de Neo-Andes Megacity: los distritos se dibujan como
+ * territorios irregulares encajados (estilo tablero Risk) con borde neón,
+ * rutas direccionales, emblemas de facción y un HUD táctico de campaña.
  */
 export class StrategyScene extends Phaser.Scene {
   private mapData!: StrategyMapData;
@@ -88,7 +358,7 @@ export class StrategyScene extends Phaser.Scene {
   private routes: DistrictRoute[] = [];
   private districtViews: DistrictView[] = [];
   private routesGraphics!: Phaser.GameObjects.Graphics;
-  private selectionRing!: Phaser.GameObjects.Arc;
+  private selectionOutline!: Phaser.GameObjects.Graphics;
   private selectedId: string | null = null;
 
   private panelName!: Phaser.GameObjects.Text;
@@ -107,6 +377,10 @@ export class StrategyScene extends Phaser.Scene {
   private readonly threatPips: Phaser.GameObjects.Rectangle[] = [];
   private reinforcementPoints = REINFORCEMENT_POINTS_PER_TURN;
   private pointsText!: Phaser.GameObjects.Text;
+  private troopsText!: Phaser.GameObjects.Text;
+  private sourceChip!: Phaser.GameObjects.Rectangle;
+  private sourceDot!: Phaser.GameObjects.Arc;
+  private sourceText!: Phaser.GameObjects.Text;
   private incursionResult?: IncursionResult;
   private initialDistricts: District[] = [];
   private intelText!: Phaser.GameObjects.Text;
@@ -155,22 +429,23 @@ export class StrategyScene extends Phaser.Scene {
 
     this.drawBackground();
     this.createHeader();
-    this.createLegend();
 
     this.computeDistrictPositions();
     this.routes = this.buildRoutes();
 
-    this.routesGraphics = this.add.graphics().setDepth(2);
+    this.routesGraphics = this.add.graphics().setDepth(5);
+    this.createTerritories();
     this.drawRoutes();
 
-    this.selectionRing = this.add
-      .circle(0, 0, NODE_GLOW_RADIUS + 4)
-      .setStrokeStyle(2, 0xffffff, 0.9)
-      .setDepth(4)
+    this.selectionOutline = this.add
+      .graphics()
+      .setDepth(6)
+      .setBlendMode(Phaser.BlendModes.ADD)
       .setVisible(false);
 
-    this.createDistrictNodes();
     this.createPanel();
+    this.createActionsPanel();
+    this.createLegend();
     this.createFooter();
 
     const initial =
@@ -188,18 +463,22 @@ export class StrategyScene extends Phaser.Scene {
     void this.syncWorldState();
   }
 
+  // ---------------------------------------------------------------------
+  // Fondo táctico
+  // ---------------------------------------------------------------------
+
   private drawBackground(): void {
     const bg = this.add.graphics().setDepth(0);
 
-    bg.fillStyle(0x050914, 1);
+    bg.fillStyle(0x04070f, 1);
     bg.fillRect(0, 0, 1280, 720);
 
     // Halo suave detrás de la zona del mapa.
-    bg.fillStyle(0x0e7490, 0.05);
-    bg.fillCircle(460, 400, 380);
+    bg.fillStyle(0x0e7490, 0.06);
+    bg.fillCircle(456, 358, 310);
 
     // Cuadrícula menor.
-    bg.lineStyle(1, 0x22d3ee, 0.05);
+    bg.lineStyle(1, 0x22d3ee, 0.045);
     for (let x = 0; x <= 1280; x += 32) {
       bg.lineBetween(x, 0, x, 720);
     }
@@ -208,7 +487,7 @@ export class StrategyScene extends Phaser.Scene {
     }
 
     // Cuadrícula mayor.
-    bg.lineStyle(1, 0x22d3ee, 0.11);
+    bg.lineStyle(1, 0x22d3ee, 0.09);
     for (let x = 0; x <= 1280; x += 160) {
       bg.lineBetween(x, 0, x, 720);
     }
@@ -217,110 +496,223 @@ export class StrategyScene extends Phaser.Scene {
     }
 
     // Marco del mapa táctico.
-    bg.lineStyle(1, 0x1e3a4a, 0.9);
-    bg.strokeRoundedRect(40, 126, 852, 524, 10);
+    bg.fillStyle(0x050a14, 0.55);
+    bg.fillRoundedRect(
+      MAP_FRAME.x,
+      MAP_FRAME.y,
+      MAP_FRAME.width,
+      MAP_FRAME.height,
+      10,
+    );
+    bg.lineStyle(1, 0x1e3a4a, 0.95);
+    bg.strokeRoundedRect(
+      MAP_FRAME.x,
+      MAP_FRAME.y,
+      MAP_FRAME.width,
+      MAP_FRAME.height,
+      10,
+    );
     bg.lineStyle(1, 0x22d3ee, 0.12);
-    bg.strokeRoundedRect(44, 130, 844, 516, 9);
+    bg.strokeRoundedRect(
+      MAP_FRAME.x + 4,
+      MAP_FRAME.y + 4,
+      MAP_FRAME.width - 8,
+      MAP_FRAME.height - 8,
+      9,
+    );
 
-    // Separadores superior e inferior.
-    bg.lineStyle(1, 0x22d3ee, 0.3);
-    bg.lineBetween(24, 84, 1256, 84);
-    bg.lineBetween(24, 684, 1256, 684);
+    // Esquinas interiores del mapa.
+    bg.lineStyle(2, 0x22d3ee, 0.5);
+    const corner = 16;
+    const right = MAP_FRAME.x + MAP_FRAME.width;
+    const bottom = MAP_FRAME.y + MAP_FRAME.height;
+    bg.lineBetween(MAP_FRAME.x, MAP_FRAME.y, MAP_FRAME.x + corner, MAP_FRAME.y);
+    bg.lineBetween(MAP_FRAME.x, MAP_FRAME.y, MAP_FRAME.x, MAP_FRAME.y + corner);
+    bg.lineBetween(right, MAP_FRAME.y, right - corner, MAP_FRAME.y);
+    bg.lineBetween(right, MAP_FRAME.y, right, MAP_FRAME.y + corner);
+    bg.lineBetween(MAP_FRAME.x, bottom, MAP_FRAME.x + corner, bottom);
+    bg.lineBetween(MAP_FRAME.x, bottom, MAP_FRAME.x, bottom - corner);
+    bg.lineBetween(right, bottom, right - corner, bottom);
+    bg.lineBetween(right, bottom, right, bottom - corner);
 
-    // Esquinas tácticas.
+    this.add
+      .text(MAP_FRAME.x + 16, MAP_FRAME.y + 12, 'TEATRO DE OPERACIONES', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '9px',
+        letterSpacing: 2,
+        color: '#334155',
+      })
+      .setDepth(1);
+
+    // Esquinas tácticas de la pantalla.
     bg.lineStyle(2, 0x22d3ee, 0.45);
-    const corner = 18;
-    bg.lineBetween(12, 12, 12 + corner, 12);
-    bg.lineBetween(12, 12, 12, 12 + corner);
-    bg.lineBetween(1268, 12, 1268 - corner, 12);
-    bg.lineBetween(1268, 12, 1268, 12 + corner);
-    bg.lineBetween(12, 708, 12 + corner, 708);
-    bg.lineBetween(12, 708, 12, 708 - corner);
-    bg.lineBetween(1268, 708, 1268 - corner, 708);
-    bg.lineBetween(1268, 708, 1268, 708 - corner);
+    const screenCorner = 18;
+    bg.lineBetween(12, 12, 12 + screenCorner, 12);
+    bg.lineBetween(12, 12, 12, 12 + screenCorner);
+    bg.lineBetween(1268, 12, 1268 - screenCorner, 12);
+    bg.lineBetween(1268, 12, 1268, 12 + screenCorner);
+    bg.lineBetween(12, 708, 12 + screenCorner, 708);
+    bg.lineBetween(12, 708, 12, 708 - screenCorner);
+    bg.lineBetween(1268, 708, 1268 - screenCorner, 708);
+    bg.lineBetween(1268, 708, 1268, 708 - screenCorner);
   }
 
+  /** Marco de panel con filo neón y esquinas técnicas. */
+  private drawPanelFrame(
+    graphics: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    accent: number,
+  ): void {
+    graphics.fillStyle(0x07101d, 0.96);
+    graphics.fillRoundedRect(x, y, width, height, 10);
+    graphics.lineStyle(1, accent, 0.24);
+    graphics.strokeRoundedRect(x, y, width, height, 10);
+    graphics.lineStyle(1, accent, 0.08);
+    graphics.strokeRoundedRect(x + 3, y + 3, width - 6, height - 6, 8);
+    graphics.lineStyle(2, accent, 0.65);
+    graphics.lineBetween(x + 16, y + 4, x + width - 16, y + 4);
+
+    const tick = 10;
+    graphics.lineStyle(2, accent, 0.5);
+    graphics.lineBetween(x, y, x + tick, y);
+    graphics.lineBetween(x, y, x, y + tick);
+    graphics.lineBetween(x + width, y, x + width - tick, y);
+    graphics.lineBetween(x + width, y, x + width, y + tick);
+    graphics.lineBetween(x, y + height, x + tick, y + height);
+    graphics.lineBetween(x, y + height, x, y + height - tick);
+    graphics.lineBetween(x + width, y + height, x + width - tick, y + height);
+    graphics.lineBetween(x + width, y + height, x + width, y + height - tick);
+  }
+
+  // ---------------------------------------------------------------------
+  // Barra superior
+  // ---------------------------------------------------------------------
+
   private createHeader(): void {
+    const frame = this.add.graphics().setDepth(10);
+    this.drawPanelFrame(frame, 24, 12, 1232, 68, 0x22d3ee);
+
     this.add
-      .text(24, 20, 'NEO-DISTRICT CONQUEST', {
+      .text(40, 20, 'NEO-DISTRICT CONQUEST', {
         fontFamily: FONT_FAMILY,
-        fontSize: '20px',
+        fontSize: '18px',
         color: '#22d3ee',
         fontStyle: 'bold',
       })
       .setShadow(0, 0, '#22d3ee', 8, true, true)
-      .setDepth(10);
-
-    this.add
-      .text(24, 48, `MAPA ESTRATÉGICO // ${this.mapData.meta.cityName.toUpperCase()}`, {
-        fontFamily: FONT_FAMILY,
-        fontSize: '10px',
-        color: '#64748b',
-      })
-      .setDepth(10);
+      .setDepth(11);
 
     this.add
       .text(
-        1256,
-        20,
-        `CRÉDITOS ${this.mapData.meta.startingCredits.toLocaleString('es-ES')}`,
-        {
-          fontFamily: FONT_FAMILY,
-          fontSize: '13px',
-          color: '#e2e8f0',
-        },
-      )
-      .setOrigin(1, 0)
-      .setDepth(10);
-
-    this.add
-      .text(
-        1256,
+        40,
         44,
-        `${this.mapData.districts.length} SECTORES · ALERTA MÁX ${this.mapData.meta.maxHeatLevel}`,
+        `MAPA ESTRATÉGICO // ${this.mapData.meta.cityName.toUpperCase()}`,
         {
           fontFamily: FONT_FAMILY,
-          fontSize: '10px',
+          fontSize: '9px',
+          letterSpacing: 1,
           color: '#64748b',
         },
       )
-      .setOrigin(1, 0)
-      .setDepth(10);
+      .setDepth(11);
 
-    this.pointsText = this.add
-      .text(1256, 60, '', {
+    // Botón de ciclo de turno.
+    this.turnButton = this.createButton(
+      438,
+      46,
+      168,
+      32,
+      'TURN CYCLE',
+      0xfbbf24,
+      true,
+      () => {
+        void this.endTurn();
+      },
+      '12px',
+    );
+
+    // Recursos, puntos y tropas desplegadas.
+    this.createHeaderStat(548, 26, 'CRÉDITOS', '#e2e8f0').setText(
+      this.mapData.meta.startingCredits.toLocaleString('es-ES'),
+    );
+    this.pointsText = this.createHeaderStat(676, 26, 'PUNTOS', '#fbbf24');
+    this.troopsText = this.createHeaderStat(788, 26, 'TROPAS', '#7dd3fc');
+
+    // Indicador del origen del estado del mundo.
+    this.sourceChip = this.add
+      .rectangle(1240, 38, 152, 22, 0xfbbf24, 0.12)
+      .setOrigin(1, 0.5)
+      .setStrokeStyle(1, 0xfbbf24, 0.75)
+      .setDepth(11);
+    this.sourceDot = this.add
+      .circle(1102, 38, 3, 0xfbbf24, 1)
+      .setDepth(12);
+    this.sourceText = this.add
+      .text(1112, 38, 'LOCAL FALLBACK', {
         fontFamily: FONT_FAMILY,
-        fontSize: '11px',
+        fontSize: '10px',
+        letterSpacing: 1,
         color: '#fbbf24',
+        fontStyle: 'bold',
       })
-      .setOrigin(1, 0)
-      .setDepth(10);
+      .setOrigin(0, 0.5)
+      .setDepth(12);
+
+    this.add
+      .text(1240, 56, `${this.mapData.districts.length} SECTORES · ALERTA MÁX ${this.mapData.meta.maxHeatLevel}`, {
+        fontFamily: FONT_FAMILY,
+        fontSize: '8px',
+        letterSpacing: 1,
+        color: '#475569',
+      })
+      .setOrigin(1, 0.5)
+      .setDepth(11);
+
+    this.setSourceBadge('LOCAL FALLBACK');
   }
 
-  private createLegend(): void {
-    let cursor = 24;
+  private createHeaderStat(
+    x: number,
+    y: number,
+    label: string,
+    valueColor: string,
+  ): Phaser.GameObjects.Text {
+    this.add
+      .text(x, y, label, {
+        fontFamily: FONT_FAMILY,
+        fontSize: '9px',
+        letterSpacing: 1.5,
+        color: '#64748b',
+      })
+      .setDepth(11);
 
-    for (const faction of this.mapData.factions) {
-      const color = toColor(faction.color);
-
-      this.add
-        .circle(cursor, 105, 4, color, 1)
-        .setDepth(10);
-      this.add
-        .circle(cursor, 105, 8, color, 0.12)
-        .setDepth(10);
-
-      const label = this.add
-        .text(cursor + 12, 100, faction.name.toUpperCase(), {
-          fontFamily: FONT_FAMILY,
-          fontSize: '9px',
-          color: faction.isPlayer ? '#e2e8f0' : '#64748b',
-        })
-        .setDepth(10);
-
-      cursor += label.width + 34;
-    }
+    return this.add
+      .text(x, y + 14, '—', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '15px',
+        fontStyle: 'bold',
+        color: valueColor,
+      })
+      .setDepth(11);
   }
+
+  private setSourceBadge(source: WorldStateSource): void {
+    const isAws = source === 'AWS';
+    const color = isAws ? 0x22c55e : 0xfbbf24;
+
+    this.sourceChip.setFillStyle(color, 0.12).setStrokeStyle(1, color, 0.75);
+    this.sourceDot.setFillStyle(color, 1);
+    this.sourceText
+      .setText(isAws ? 'AWS ONLINE' : 'LOCAL FALLBACK')
+      .setColor(isAws ? '#4ade80' : '#fbbf24');
+  }
+
+  // ---------------------------------------------------------------------
+  // Proyección de distritos y rutas
+  // ---------------------------------------------------------------------
 
   /** Proyecta las coordenadas (x, z) de los distritos a la pantalla. */
   private computeDistrictPositions(): void {
@@ -373,13 +765,357 @@ export class StrategyScene extends Phaser.Scene {
     return routes;
   }
 
+  // ---------------------------------------------------------------------
+  // Territorios
+  // ---------------------------------------------------------------------
+
+  private createTerritories(): void {
+    const sites = this.mapData.districts
+      .map((district) => this.positions.get(district.id))
+      .filter((position): position is Phaser.Math.Vector2 =>
+        position !== undefined,
+      );
+
+    for (const district of this.mapData.districts) {
+      const center = this.positions.get(district.id);
+
+      if (!center) {
+        continue;
+      }
+
+      const cell = computeVoronoiCell(center, sites, MAP_BOUNDS);
+      const points = buildTerritoryPolygon(cell, district.id);
+
+      if (points.length < 3) {
+        continue;
+      }
+
+      const faction = this.getFaction(district.owner);
+      const color = toColor(faction.color);
+      const polygon = new Phaser.Geom.Polygon(
+        points.flatMap((point) => [point.x, point.y]),
+      );
+
+      const territory = this.add.graphics().setDepth(3);
+      const outline = this.add
+        .graphics()
+        .setDepth(5)
+        .setBlendMode(Phaser.BlendModes.ADD);
+      const emblem = this.add.graphics().setDepth(7);
+
+      const code = this.add
+        .text(center.x, center.y - 42, this.shortCode(district), {
+          fontFamily: FONT_FAMILY,
+          fontSize: '9px',
+          letterSpacing: 2,
+          color: toCss(color),
+        })
+        .setOrigin(0.5)
+        .setDepth(8);
+
+      const troops = this.add
+        .text(
+          center.x,
+          center.y + 10,
+          this.formatGarrison(district.garrison),
+          {
+            fontFamily: FONT_FAMILY,
+            fontSize: '15px',
+            fontStyle: 'bold',
+            color: '#f8fafc',
+          },
+        )
+        .setOrigin(0.5)
+        .setDepth(8)
+        .setShadow(0, 0, toCss(color), 8, true, true);
+
+      const name = this.add
+        .text(center.x, center.y + 28, this.shortName(district), {
+          fontFamily: FONT_FAMILY,
+          fontSize: '9px',
+          color: '#94a3b8',
+          align: 'center',
+          wordWrap: { width: 130 },
+        })
+        .setOrigin(0.5, 0)
+        .setDepth(8);
+
+      const view: DistrictView = {
+        district,
+        color,
+        points,
+        polygon,
+        center,
+        territory,
+        outline,
+        emblem,
+        code,
+        troops,
+        name,
+        hovered: false,
+      };
+
+      territory.setInteractive(polygon, Phaser.Geom.Polygon.Contains);
+
+      territory.on('pointerover', () => {
+        view.hovered = true;
+        this.paintTerritory(view);
+      });
+
+      territory.on('pointerout', () => {
+        view.hovered = false;
+        this.paintTerritory(view);
+      });
+
+      territory.on('pointerdown', () => this.selectDistrict(district.id));
+
+      this.districtViews.push(view);
+      this.paintTerritory(view);
+      this.paintEmblem(view);
+    }
+  }
+
+  /** Rellena el territorio, dibuja su trama urbana y su borde neón. */
+  private paintTerritory(view: DistrictView): void {
+    const selected = this.selectedId === view.district.id;
+    const graphics = view.territory;
+    graphics.clear();
+
+    graphics.fillStyle(0x050a14, 0.55);
+    graphics.fillPoints(view.points, true);
+    graphics.fillStyle(
+      view.color,
+      selected ? 0.22 : view.hovered ? 0.17 : 0.12,
+    );
+    graphics.fillPoints(view.points, true);
+
+    this.drawTerritoryStreets(graphics, view);
+
+    const outline = view.outline;
+    outline.clear();
+    outline.lineStyle(10, view.color, selected ? 0.09 : 0.04);
+    outline.strokePoints(view.points, true);
+    outline.lineStyle(4, view.color, selected ? 0.24 : 0.13);
+    outline.strokePoints(view.points, true);
+    outline.lineStyle(1.5, view.color, selected ? 1 : 0.78);
+    outline.strokePoints(view.points, true);
+  }
+
+  /** Trama sutil de calles y manzanas recortada al polígono. */
+  private drawTerritoryStreets(
+    graphics: Phaser.GameObjects.Graphics,
+    view: DistrictView,
+  ): void {
+    let minX = Number.POSITIVE_INFINITY;
+    let minY = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let maxY = Number.NEGATIVE_INFINITY;
+
+    for (const point of view.points) {
+      minX = Math.min(minX, point.x);
+      minY = Math.min(minY, point.y);
+      maxX = Math.max(maxX, point.x);
+      maxY = Math.max(maxY, point.y);
+    }
+
+    const startX = Math.floor(minX / CITY_STEP) * CITY_STEP;
+    const startY = Math.floor(minY / CITY_STEP) * CITY_STEP;
+
+    graphics.lineStyle(1, 0x02040a, 0.5);
+
+    for (let x = startX; x <= maxX; x += CITY_STEP) {
+      const segment = clipSegmentToPolygon(
+        view.points,
+        x,
+        minY - CITY_STEP,
+        x,
+        maxY + CITY_STEP,
+      );
+
+      if (segment) {
+        graphics.lineBetween(segment[0], segment[1], segment[2], segment[3]);
+      }
+    }
+
+    for (let y = startY; y <= maxY; y += CITY_STEP) {
+      const segment = clipSegmentToPolygon(
+        view.points,
+        minX - CITY_STEP,
+        y,
+        maxX + CITY_STEP,
+        y,
+      );
+
+      if (segment) {
+        graphics.lineBetween(segment[0], segment[1], segment[2], segment[3]);
+      }
+    }
+
+    graphics.fillStyle(view.color, 0.11);
+
+    for (let x = startX; x <= maxX; x += CITY_STEP) {
+      for (let y = startY; y <= maxY; y += CITY_STEP) {
+        const blockX = x + CITY_STEP / 2;
+        const blockY = y + CITY_STEP / 2;
+
+        if (!Phaser.Geom.Polygon.Contains(view.polygon, blockX, blockY)) {
+          continue;
+        }
+
+        graphics.fillRect(blockX - 5, blockY - 3, 10, 6);
+      }
+    }
+  }
+
+  /** Emblema geométrico de la facción que controla el territorio. */
+  private paintEmblem(view: DistrictView): void {
+    const graphics = view.emblem;
+    graphics.clear();
+
+    const { x } = view.center;
+    const y = view.center.y - 16;
+    const color = view.color;
+    const factionId = view.district.owner;
+
+    graphics.fillStyle(0x030712, 0.94);
+    graphics.fillCircle(x, y, 16);
+    graphics.lineStyle(1.5, color, 0.9);
+    graphics.strokeCircle(x, y, 16);
+    graphics.lineStyle(1, color, 0.22);
+    graphics.strokeCircle(x, y, 20);
+
+    graphics.fillStyle(color, 0.95);
+
+    switch (factionId) {
+      case 'player_runners':
+        graphics.fillTriangle(x, y - 8, x + 7, y + 6, x - 7, y + 6);
+        graphics.fillStyle(0x030712, 1);
+        graphics.fillTriangle(x, y - 3, x + 3, y + 3, x - 3, y + 3);
+        break;
+      case 'corp_aegis':
+        graphics.fillPoints(regularPolygon(x, y, 8, 5, -Math.PI / 2), true);
+        graphics.fillStyle(0x030712, 1);
+        graphics.fillCircle(x, y, 2.6);
+        break;
+      case 'iron_drifters':
+        graphics.fillPoints(regularPolygon(x, y, 8, 6, 0), true);
+        graphics.fillStyle(0x030712, 1);
+        graphics.fillCircle(x, y, 3);
+        break;
+      case 'neon_kobra':
+        graphics.fillPoints(
+          [
+            new Phaser.Math.Vector2(x, y - 9),
+            new Phaser.Math.Vector2(x + 8, y),
+            new Phaser.Math.Vector2(x, y + 9),
+            new Phaser.Math.Vector2(x - 8, y),
+          ],
+          true,
+        );
+        graphics.fillStyle(0x030712, 1);
+        graphics.fillRect(x - 1.5, y - 5, 3, 10);
+        break;
+      default:
+        graphics.fillCircle(x, y, 6);
+        break;
+    }
+  }
+
+  private selectDistrict(id: string): void {
+    const district = this.districtsById.get(id);
+    const view = this.districtViews.find((entry) => entry.district.id === id);
+
+    if (!district || !view) {
+      return;
+    }
+
+    this.selectedId = id;
+    const faction = this.getFaction(district.owner);
+    const color = toColor(faction.color);
+
+    for (const entry of this.districtViews) {
+      const selected = entry.district.id === id;
+      entry.name.setColor(selected ? '#e2e8f0' : '#94a3b8');
+      this.paintTerritory(entry);
+    }
+
+    this.drawRoutes(id);
+    this.drawSelectionOutline(view, color);
+    this.updatePanel(district);
+  }
+
+  private drawSelectionOutline(view: DistrictView, color: number): void {
+    this.tweens.killTweensOf(this.selectionOutline);
+    this.selectionOutline.clear();
+    this.selectionOutline.lineStyle(9, color, 0.16);
+    this.selectionOutline.strokePoints(view.points, true);
+    this.selectionOutline.lineStyle(2, 0xffffff, 0.92);
+    this.selectionOutline.strokePoints(view.points, true);
+    this.selectionOutline.setAlpha(1).setVisible(true);
+
+    this.tweens.add({
+      targets: this.selectionOutline,
+      alpha: 0.4,
+      duration: 700,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+  }
+
+  /** Rutas bidireccionales dibujadas como flechas entre territorios. */
   private drawRoutes(highlightId?: string): void {
     this.routesGraphics.clear();
 
     for (const route of this.routes) {
-      const from = this.positions.get(route.from);
-      const to = this.positions.get(route.to);
-      if (!from || !to) {
+      const fromView = this.districtViews.find(
+        (view) => view.district.id === route.from,
+      );
+      const toView = this.districtViews.find(
+        (view) => view.district.id === route.to,
+      );
+
+      if (!fromView || !toView) {
+        continue;
+      }
+
+      const from = fromView.center;
+      const to = toView.center;
+      const dx = to.x - from.x;
+      const dy = to.y - from.y;
+      const distance = Math.hypot(dx, dy);
+
+      if (distance < 1) {
+        continue;
+      }
+
+      const ux = dx / distance;
+      const uy = dy / distance;
+      const exit = rayBoundaryDistance(
+        fromView.points,
+        from.x,
+        from.y,
+        ux,
+        uy,
+      );
+      const entry = rayBoundaryDistance(
+        toView.points,
+        to.x,
+        to.y,
+        -ux,
+        -uy,
+      );
+
+      const startOffset = Math.max(
+        10,
+        Math.min(exit * 0.65, distance * 0.28),
+      );
+      const startX = from.x + ux * startOffset;
+      const startY = from.y + uy * startOffset;
+      const endX = to.x - ux * (entry + 4);
+      const endY = to.y - uy * (entry + 4);
+
+      if (Math.hypot(endX - startX, endY - startY) < 14) {
         continue;
       }
 
@@ -388,220 +1124,133 @@ export class StrategyScene extends Phaser.Scene {
         (route.from === highlightId || route.to === highlightId);
 
       if (highlighted) {
-        this.routesGraphics.lineStyle(4, 0x22d3ee, 0.16);
-        this.routesGraphics.lineBetween(from.x, from.y, to.x, to.y);
+        this.routesGraphics.lineStyle(4, 0x22d3ee, 0.14);
+        this.routesGraphics.lineBetween(startX, startY, endX, endY);
         this.routesGraphics.lineStyle(2, 0x7dd3fc, 0.9);
-        this.routesGraphics.lineBetween(from.x, from.y, to.x, to.y);
+        this.routesGraphics.lineBetween(startX, startY, endX, endY);
+        this.drawArrowHead(endX, endY, ux, uy, 10, 0x7dd3fc, 0.95);
       } else {
-        const district = this.districtsById.get(route.from);
-        const color = district
-          ? toColor(this.getFaction(district.owner).color)
-          : 0x334155;
-        this.routesGraphics.lineStyle(1.5, color, 0.22);
-        this.routesGraphics.lineBetween(from.x, from.y, to.x, to.y);
+        const color = fromView.color;
+        this.routesGraphics.lineStyle(2, color, 0.34);
+        this.drawDashedLine(startX, startY, endX, endY, 7, 6);
+        this.drawArrowHead(endX, endY, ux, uy, 8, color, 0.6);
       }
     }
   }
 
-  private createDistrictNodes(): void {
-    for (const district of this.mapData.districts) {
-      const position = this.positions.get(district.id);
-      if (!position) {
-        continue;
-      }
+  /** Traza una ruta discontinua entre dos puntos. */
+  private drawDashedLine(
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    dash: number,
+    gap: number,
+  ): void {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const length = Math.hypot(dx, dy);
 
-      const faction = this.getFaction(district.owner);
-      const color = toColor(faction.color);
-      const { x, y } = position;
-
-      const glow = this.add
-        .circle(x, y, NODE_GLOW_RADIUS, color, 0.12)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setDepth(3);
-
-      const core = this.add
-        .circle(x, y, NODE_RADIUS, 0x081120, 1)
-        .setStrokeStyle(2, color, 0.95)
-        .setDepth(5);
-
-      const innerRing = this.add
-        .circle(x, y, NODE_RADIUS - 8, 0x000000, 0)
-        .setStrokeStyle(1, color, 0.4)
-        .setDepth(5);
-
-      this.add
-        .text(x, y, this.shortCode(district), {
-          fontFamily: FONT_FAMILY,
-          fontSize: '10px',
-          color: '#e2e8f0',
-          fontStyle: 'bold',
-        })
-        .setOrigin(0.5)
-        .setDepth(6);
-
-      const badge = this.add
-        .circle(x + 20, y - 20, 10, 0x0b1220, 1)
-        .setStrokeStyle(1, color, 0.9)
-        .setDepth(6);
-
-      const garrison = this.add
-        .text(x + 20, y - 20, String(district.garrison), {
-          fontFamily: FONT_FAMILY,
-          fontSize: '10px',
-          color: '#ffffff',
-          fontStyle: 'bold',
-        })
-        .setOrigin(0.5)
-        .setDepth(7);
-
-      const name = this.add
-        .text(x, y + NODE_RADIUS + 6, this.shortName(district), {
-          fontFamily: FONT_FAMILY,
-          fontSize: '9px',
-          color: '#94a3b8',
-          align: 'center',
-          wordWrap: { width: 130 },
-        })
-        .setOrigin(0.5, 0)
-        .setDepth(6);
-
-      const hit = this.add
-        .circle(x, y, NODE_GLOW_RADIUS, 0xffffff, 0)
-        .setDepth(8)
-        .setInteractive({ useHandCursor: true });
-
-      hit.on('pointerover', () => {
-        if (this.selectedId !== district.id) {
-          glow.setFillStyle(color, 0.3);
-          core.setStrokeStyle(3, color, 1);
-        }
-      });
-
-      hit.on('pointerout', () => {
-        if (this.selectedId !== district.id) {
-          glow.setFillStyle(color, 0.12);
-          core.setStrokeStyle(2, color, 0.95);
-        }
-      });
-
-      hit.on('pointerdown', () => this.selectDistrict(district.id));
-
-      this.districtViews.push({
-        district,
-        color,
-        glow,
-        core,
-        innerRing,
-        badge,
-        name,
-        garrison,
-      });
-    }
-  }
-
-  private selectDistrict(id: string): void {
-    const district = this.districtsById.get(id);
-    const position = this.positions.get(id);
-
-    if (!district || !position) {
+    if (length < 1) {
       return;
     }
 
-    this.selectedId = id;
-    const faction = this.getFaction(district.owner);
-    const color = toColor(faction.color);
+    const ux = dx / length;
+    const uy = dy / length;
 
-    for (const view of this.districtViews) {
-      const selected = view.district.id === id;
-      view.glow.setFillStyle(view.color, selected ? 0.35 : 0.12);
-      view.core.setStrokeStyle(selected ? 3 : 2, view.color, selected ? 1 : 0.95);
-      view.name.setColor(selected ? '#e2e8f0' : '#94a3b8');
+    for (let offset = 0; offset < length; offset += dash + gap) {
+      const end = Math.min(offset + dash, length);
+      this.routesGraphics.lineBetween(
+        x1 + ux * offset,
+        y1 + uy * offset,
+        x1 + ux * end,
+        y1 + uy * end,
+      );
     }
-
-    this.drawRoutes(id);
-
-    this.tweens.killTweensOf(this.selectionRing);
-    this.selectionRing
-      .setPosition(position.x, position.y)
-      .setStrokeStyle(2, color, 0.95)
-      .setAlpha(1)
-      .setScale(1)
-      .setVisible(true);
-
-    this.tweens.add({
-      targets: this.selectionRing,
-      scale: 1.15,
-      alpha: 0.35,
-      duration: 700,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.easeInOut',
-    });
-
-    this.updatePanel(district);
   }
+
+  private drawArrowHead(
+    x: number,
+    y: number,
+    ux: number,
+    uy: number,
+    size: number,
+    color: number,
+    alpha: number,
+  ): void {
+    const angle = Math.atan2(uy, ux);
+    const spread = 0.45;
+
+    this.routesGraphics.lineStyle(1.5, color, alpha);
+    this.routesGraphics.lineBetween(
+      x,
+      y,
+      x - Math.cos(angle - spread) * size,
+      y - Math.sin(angle - spread) * size,
+    );
+    this.routesGraphics.lineBetween(
+      x,
+      y,
+      x - Math.cos(angle + spread) * size,
+      y - Math.sin(angle + spread) * size,
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // Panel de detalle
+  // ---------------------------------------------------------------------
 
   private createPanel(): void {
     const bg = this.add.graphics().setDepth(20);
-
-    bg.fillStyle(0x07101d, 0.94);
-    bg.fillRoundedRect(
-      PANEL_X,
-      PANEL_TOP,
-      PANEL_WIDTH,
-      PANEL_BOTTOM - PANEL_TOP,
-      10,
+    this.drawPanelFrame(
+      bg,
+      RAIL_X,
+      DETAIL_PANEL.y,
+      RAIL_WIDTH,
+      DETAIL_PANEL.height,
+      0x22d3ee,
     );
-    bg.lineStyle(1, 0x22d3ee, 0.22);
-    bg.strokeRoundedRect(
-      PANEL_X,
-      PANEL_TOP,
-      PANEL_WIDTH,
-      PANEL_BOTTOM - PANEL_TOP,
-      10,
-    );
-    bg.lineStyle(2, 0x22d3ee, 0.55);
-    bg.lineBetween(PANEL_X + 18, PANEL_TOP + 4, PANEL_X + PANEL_WIDTH - 18, PANEL_TOP + 4);
 
-    const x = PANEL_X + 18;
-    const contentWidth = PANEL_WIDTH - 36;
+    const x = RAIL_X + 18;
+    const contentWidth = RAIL_WIDTH - 36;
 
     this.add
-      .text(x, PANEL_TOP + 14, 'DETALLE DEL DISTRITO', {
+      .text(x, DETAIL_PANEL.y + 12, 'DETALLE DEL DISTRITO', {
         fontFamily: FONT_FAMILY,
-        fontSize: '10px',
+        fontSize: '9px',
+        letterSpacing: 1.5,
         color: '#64748b',
       })
       .setDepth(21);
 
     this.panelName = this.add
-      .text(x, PANEL_TOP + 32, '', {
+      .text(x, DETAIL_PANEL.y + 28, '', {
         fontFamily: FONT_FAMILY,
-        fontSize: '16px',
+        fontSize: '15px',
         color: '#e2e8f0',
         fontStyle: 'bold',
         wordWrap: { width: contentWidth },
       })
       .setDepth(21);
 
-    const chipY = PANEL_TOP + 80;
+    const chipY = DETAIL_PANEL.y + 80;
     this.panelOwnerChip = this.add
-      .rectangle(x, chipY, contentWidth, 24, 0x22d3ee, 0.14)
+      .rectangle(x, chipY, contentWidth, 22, 0x22d3ee, 0.14)
       .setOrigin(0, 0.5)
       .setStrokeStyle(1, 0x22d3ee, 0.7)
       .setDepth(21);
     this.panelOwner = this.add
       .text(x + 10, chipY, '', {
         fontFamily: FONT_FAMILY,
-        fontSize: '11px',
+        fontSize: '10px',
         color: '#22d3ee',
       })
       .setOrigin(0, 0.5)
       .setDepth(22);
 
-    const statTop = PANEL_TOP + 106;
-    const rowGap = 27;
-    const valueX = x + 100;
+    const statTop = DETAIL_PANEL.y + 108;
+    const rowGap = 23;
+    const valueX = x + 118;
 
     this.createStatLabel(x, statTop, 'TROPAS');
     this.panelTroops = this.createStatValue(valueX, statTop);
@@ -619,15 +1268,21 @@ export class StrategyScene extends Phaser.Scene {
     for (let index = 0; index < 5; index += 1) {
       this.threatPips.push(
         this.add
-          .rectangle(valueX + index * 21, statTop + rowGap * 4, 16, 7, 0x1e293b)
+          .rectangle(
+            valueX + index * 19,
+            statTop + rowGap * 4,
+            14,
+            6,
+            0x1e293b,
+          )
           .setOrigin(0, 0.5)
           .setDepth(22),
       );
     }
     this.panelThreatValue = this.add
-      .text(valueX + 5 * 21 + 8, statTop + rowGap * 4, '0/5', {
+      .text(valueX + 5 * 19 + 8, statTop + rowGap * 4, '0/5', {
         fontFamily: FONT_FAMILY,
-        fontSize: '11px',
+        fontSize: '10px',
         color: '#e2e8f0',
       })
       .setOrigin(0, 0.5)
@@ -637,148 +1292,193 @@ export class StrategyScene extends Phaser.Scene {
     this.panelConnections = this.add
       .text(valueX, statTop + rowGap * 5, '', {
         fontFamily: FONT_FAMILY,
-        fontSize: '11px',
+        fontSize: '10px',
         color: '#e2e8f0',
-        wordWrap: { width: contentWidth - 100 },
+        wordWrap: { width: contentWidth - 118 },
       })
       .setOrigin(0, 0.5)
       .setDepth(22);
 
     // Bloque del comandante.
-    const commanderY = statTop + rowGap * 6 + 12;
+    const commanderY = DETAIL_PANEL.y + 252;
     this.add
       .rectangle(x, commanderY, contentWidth, 1, 0x1e293b, 1)
       .setOrigin(0, 0.5)
       .setDepth(21);
     this.add
-      .text(x, commanderY + 10, 'COMANDANTE', {
+      .text(x, commanderY + 9, 'COMANDANTE', {
         fontFamily: FONT_FAMILY,
-        fontSize: '9px',
+        fontSize: '8px',
+        letterSpacing: 1.5,
         color: '#64748b',
       })
       .setDepth(21);
 
     this.panelCommanderName = this.add
-      .text(x, commanderY + 26, '', {
+      .text(x, commanderY + 24, '', {
         fontFamily: FONT_FAMILY,
-        fontSize: '13px',
+        fontSize: '12px',
         color: '#e2e8f0',
         fontStyle: 'bold',
       })
       .setDepth(21);
 
     this.panelCommanderDetail = this.add
-      .text(x, commanderY + 44, '', {
+      .text(x, commanderY + 40, '', {
         fontFamily: FONT_FAMILY,
-        fontSize: '10px',
+        fontSize: '9px',
         color: '#94a3b8',
         wordWrap: { width: contentWidth },
       })
       .setDepth(21);
 
     // Bloque del bonus de facción.
-    const bonusY = commanderY + 78;
+    const bonusY = DETAIL_PANEL.y + 312;
     this.add
       .rectangle(x, bonusY, contentWidth, 1, 0x1e293b, 1)
       .setOrigin(0, 0.5)
       .setDepth(21);
     this.add
-      .text(x, bonusY + 10, 'BONUS DE FACCIÓN', {
+      .text(x, bonusY + 9, 'BONUS DE FACCIÓN', {
         fontFamily: FONT_FAMILY,
-        fontSize: '9px',
+        fontSize: '8px',
+        letterSpacing: 1.5,
         color: '#64748b',
       })
       .setDepth(21);
 
     this.panelFactionBonus = this.add
-      .text(x, bonusY + 26, '', {
+      .text(x, bonusY + 24, '', {
         fontFamily: FONT_FAMILY,
-        fontSize: '10px',
+        fontSize: '9px',
         color: '#94a3b8',
         wordWrap: { width: contentWidth },
       })
       .setDepth(21);
 
-    const buttonX = PANEL_X + PANEL_WIDTH / 2;
-    this.createButton(
-      buttonX,
-      540,
-      contentWidth,
-      26,
-      'REFORZAR',
-      0x22d3ee,
-      false,
-      () => this.reinforceSelected(),
-    );
-    this.createButton(
-      buttonX,
-      572,
-      contentWidth,
-      26,
-      'INCURSIONAR',
-      0xff2bd6,
-      true,
-      () => this.incursionSelected(),
-    );
-    this.turnButton = this.createButton(
-      buttonX,
-      604,
-      contentWidth,
-      26,
-      'FIN DE TURNO',
-      0xfbbf24,
-      false,
-      () => {
-        void this.endTurn();
-      },
-    );
-    this.createButton(
-      buttonX,
-      636,
-      contentWidth,
-      26,
-      'REINICIAR CAMPAÑA',
-      0xf87171,
-      false,
-      () => this.restartCampaign(),
-    );
-
     this.panelHint = this.add
-      .text(buttonX, 656, 'Selecciona un distrito del mapa.', {
+      .text(RAIL_X + RAIL_WIDTH / 2, DETAIL_PANEL.y + 392, 'Selecciona un distrito del mapa.', {
         fontFamily: FONT_FAMILY,
         fontSize: '9px',
         color: '#64748b',
         align: 'center',
         wordWrap: { width: contentWidth },
       })
-      .setOrigin(0.5)
+      .setOrigin(0.5, 0)
       .setDepth(21);
+  }
+
+  // ---------------------------------------------------------------------
+  // Panel de acciones
+  // ---------------------------------------------------------------------
+
+  private createActionsPanel(): void {
+    const bg = this.add.graphics().setDepth(20);
+    this.drawPanelFrame(
+      bg,
+      RAIL_X,
+      ACTIONS_PANEL.y,
+      RAIL_WIDTH,
+      ACTIONS_PANEL.height,
+      0xff2bd6,
+    );
+
+    this.add
+      .text(RAIL_X + 18, ACTIONS_PANEL.y + 12, 'ACCIONES TÁCTICAS', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '9px',
+        letterSpacing: 1.5,
+        color: '#64748b',
+      })
+      .setDepth(21);
+
+    this.createButton(
+      989,
+      566,
+      158,
+      30,
+      'REFORZAR',
+      0x22d3ee,
+      false,
+      () => this.reinforceSelected(),
+    );
+    this.createButton(
+      1159,
+      566,
+      158,
+      30,
+      'INCURSIONAR',
+      0xff2bd6,
+      false,
+      () => this.incursionSelected(),
+    );
+    this.createButton(
+      1074,
+      602,
+      328,
+      26,
+      'REINICIAR CAMPAÑA',
+      0xf87171,
+      false,
+      () => this.restartCampaign(),
+    );
+    this.createButton(
+      1074,
+      640,
+      328,
+      36,
+      'LAUNCH RAID (ACTION MODE)',
+      0xff2bd6,
+      true,
+      () => this.incursionSelected(),
+      '12px',
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // Leyenda y pie
+  // ---------------------------------------------------------------------
+
+  private createLegend(): void {
+    let cursor = 48;
+
+    for (const faction of this.mapData.factions) {
+      const color = toColor(faction.color);
+
+      this.add.circle(cursor, 638, 4, color, 1).setDepth(10);
+      this.add
+        .circle(cursor, 638, 8, color, 0.12)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(10);
+
+      const label = this.add
+        .text(cursor + 12, 633, faction.name.toUpperCase(), {
+          fontFamily: FONT_FAMILY,
+          fontSize: '8px',
+          letterSpacing: 1,
+          color: faction.isPlayer ? '#e2e8f0' : '#64748b',
+        })
+        .setDepth(10);
+
+      cursor += label.width + 30;
+    }
   }
 
   private createFooter(): void {
     // Informe del turno rival (AWS o respaldo local).
     this.intelText = this.add
-      .text(24, 658, 'SIN INFORMES DEL TURNO RIVAL.', {
+      .text(48, 660, 'SIN INFORMES DEL TURNO RIVAL.', {
         fontFamily: FONT_FAMILY,
         fontSize: '9px',
         color: '#475569',
-        wordWrap: { width: 860 },
+        wordWrap: { width: 800 },
       })
       .setDepth(10);
-
-    this.add
-      .text(
-        24,
-        696,
-        'CLIC: SELECCIONAR · REFORZAR: +1 GUARNICIÓN · INCURSIONAR: DESPLIEGUE · FIN DE TURNO: IA RIVAL · REINICIAR: CAMPAÑA NUEVA',
-        {
-          fontFamily: FONT_FAMILY,
-          fontSize: '9px',
-          color: '#475569',
-        },
-      )
-      .setDepth(10);
   }
+
+  // ---------------------------------------------------------------------
+  // Lógica de campaña (sin cambios)
+  // ---------------------------------------------------------------------
 
   private updatePanel(district: District): void {
     const faction = this.getFaction(district.owner);
@@ -845,15 +1545,14 @@ export class StrategyScene extends Phaser.Scene {
     }
 
     this.reinforcementPoints -= 1;
-    this.updatePointsDisplay();
-
     district.garrison += 1;
+    this.updatePointsDisplay();
     this.lastAction = `refuerzo ${this.shortCode(district)}`;
 
     const view = this.districtViews.find(
       (entry) => entry.district.id === district.id,
     );
-    view?.garrison.setText(String(district.garrison));
+    view?.troops.setText(this.formatGarrison(district.garrison));
 
     this.updatePanel(district);
     this.panelHint
@@ -896,14 +1595,21 @@ export class StrategyScene extends Phaser.Scene {
     });
   }
 
+  /** Refresca puntos de acción y total de tropas desplegadas. */
   private updatePointsDisplay(): void {
-    if (!this.pointsText) {
+    if (!this.pointsText || !this.troopsText) {
       return;
     }
 
     this.pointsText
-      .setText(`PUNTOS DE ACCIÓN ${this.reinforcementPoints}`)
+      .setText(String(this.reinforcementPoints))
       .setColor(this.reinforcementPoints > 0 ? '#fbbf24' : '#64748b');
+
+    let totalTroops = 0;
+    for (const district of this.mapData.districts) {
+      totalTroops += Math.max(0, district.garrison);
+    }
+    this.troopsText.setText(String(totalTroops).padStart(2, '0'));
   }
 
   /** Aplica el desenlace de la última incursión al mapa. */
@@ -1002,7 +1708,7 @@ export class StrategyScene extends Phaser.Scene {
       .setColor('#34d399');
   }
 
-  /** Repinta un nodo tras cambiar de dueño o de guarnición. */
+  /** Repinta un territorio tras cambiar de dueño o de guarnición. */
   private refreshDistrictVisuals(district: District): void {
     const view = this.districtViews.find(
       (entry) => entry.district.id === district.id,
@@ -1013,23 +1719,29 @@ export class StrategyScene extends Phaser.Scene {
     }
 
     const color = toColor(this.getFaction(district.owner).color);
-    const selected = this.selectedId === district.id;
 
     view.color = color;
-    view.glow.setFillStyle(color, selected ? 0.35 : 0.12);
-    view.core.setStrokeStyle(selected ? 3 : 2, color, selected ? 1 : 0.95);
-    view.innerRing.setStrokeStyle(1, color, 0.4);
-    view.badge.setStrokeStyle(1, color, 0.9);
-    view.garrison.setText(String(district.garrison));
+    view.troops
+      .setText(this.formatGarrison(district.garrison))
+      .setShadow(0, 0, toCss(color), 8, true, true);
+    view.code.setText(this.shortCode(district)).setColor(toCss(color));
+
+    this.paintTerritory(view);
+    this.paintEmblem(view);
+    this.updatePointsDisplay();
+
+    if (this.selectedId === district.id) {
+      this.drawSelectionOutline(view, color);
+    }
 
     this.drawRoutes(this.selectedId ?? undefined);
   }
 
   private showBanner(message: string, color: string): void {
     const banner = this.add
-      .text(480, 116, message, {
+      .text(456, 118, message, {
         fontFamily: FONT_FAMILY,
-        fontSize: '17px',
+        fontSize: '16px',
         color,
         fontStyle: 'bold',
       })
@@ -1040,7 +1752,7 @@ export class StrategyScene extends Phaser.Scene {
     this.tweens.add({
       targets: banner,
       alpha: 0,
-      y: 100,
+      y: 102,
       delay: 2200,
       duration: 600,
       ease: 'Cubic.easeIn',
@@ -1079,13 +1791,15 @@ export class StrategyScene extends Phaser.Scene {
         .setColor('#f87171');
     } finally {
       this.factionTurnPending = false;
-      this.turnButton.label.setText('FIN DE TURNO');
+      this.turnButton.label.setText('TURN CYCLE');
     }
   }
 
   /** Sincroniza el estado del mundo con AWS al entrar al mapa. */
   private async syncWorldState(): Promise<void> {
     const result = await fetchWorldState(this.mapData.districts);
+
+    this.setSourceBadge(result.source);
 
     if (result.source !== 'AWS') {
       // El respaldo local equivale al estado ya cargado desde JSON.
@@ -1121,12 +1835,15 @@ export class StrategyScene extends Phaser.Scene {
     if (selected) {
       this.updatePanel(selected);
     }
+
+    this.updatePointsDisplay();
   }
 
   /** Muestra el origen (AWS o local) y el resumen del turno rival. */
   private setIntel(message: string, source: WorldStateSource): void {
     const tag = source === 'AWS' ? 'AWS' : 'LOCAL FALLBACK';
 
+    this.setSourceBadge(source);
     this.intelText
       .setText(`[${tag}] ${message}`)
       .setColor(source === 'AWS' ? '#34d399' : '#fbbf24');
@@ -1141,6 +1858,7 @@ export class StrategyScene extends Phaser.Scene {
     color: number,
     filled: boolean,
     onClick: () => void,
+    fontSize = '11px',
   ): ActionButton {
     const background = this.add
       .rectangle(x, y, width, height, filled ? color : 0x0b1220, filled ? 0.2 : 1)
@@ -1151,9 +1869,10 @@ export class StrategyScene extends Phaser.Scene {
     const text = this.add
       .text(x, y, label, {
         fontFamily: FONT_FAMILY,
-        fontSize: '11px',
+        fontSize,
         color: filled ? '#fdf2ff' : '#e2e8f0',
         fontStyle: 'bold',
+        letterSpacing: 0.5,
       })
       .setOrigin(0.5)
       .setDepth(22);
@@ -1177,7 +1896,8 @@ export class StrategyScene extends Phaser.Scene {
     return this.add
       .text(x, y, label, {
         fontFamily: FONT_FAMILY,
-        fontSize: '10px',
+        fontSize: '9px',
+        letterSpacing: 0.5,
         color: '#64748b',
       })
       .setOrigin(0, 0.5)
@@ -1188,12 +1908,16 @@ export class StrategyScene extends Phaser.Scene {
     return this.add
       .text(x, y, '—', {
         fontFamily: FONT_FAMILY,
-        fontSize: '12px',
+        fontSize: '11px',
         color: '#e2e8f0',
       })
       .setOrigin(0, 0.5)
       .setDepth(22);
   }
+
+  // ---------------------------------------------------------------------
+  // Utilidades
+  // ---------------------------------------------------------------------
 
   /** Amenaza combinada de guarnición, fortaleza y vecinos hostiles (1-5). */
   private getThreatLevel(district: District): number {
@@ -1245,5 +1969,10 @@ export class StrategyScene extends Phaser.Scene {
   private shortName(district: District): string {
     const parts = district.name.split(':');
     return (parts.length > 1 ? parts.slice(1).join(':') : district.name).trim();
+  }
+
+  /** Conteo de tropas con dos dígitos entre corchetes: `[12]`, `[08]`. */
+  private formatGarrison(value: number): string {
+    return `[${String(Math.max(0, Math.round(value))).padStart(2, '0')}]`;
   }
 }
