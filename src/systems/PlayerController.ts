@@ -635,9 +635,18 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
     // Dirección horizontal de apuntado. Si apunta casi recto arriba o abajo
     // (sin componente horizontal), se usa la dirección de movimiento para no
     // parpadear en el límite ±90°. Si tampoco se mueve, conserva la última.
+    // Durante una pose temporal (disparo, impacto, habilidad) la orientación
+    // sigue la dirección de apuntado (dirección de disparo); el movimiento
+    // no pisa el flip mientras dure la pose.
+    const inTemporaryPose =
+      this.activePose !== null && this.scene.time.now < this.poseUntil;
     const aimDirX = Math.cos(this.currentAimAngle);
     const horizontal =
-      Math.abs(aimDirX) > FLIP_DEAD_ZONE ? aimDirX : this.moveDirection.x;
+      Math.abs(aimDirX) > FLIP_DEAD_ZONE
+        ? aimDirX
+        : inTemporaryPose
+          ? aimDirX
+          : this.moveDirection.x;
     if (Math.abs(horizontal) > FLIP_DEAD_ZONE) {
       this.setFlipX(horizontal < 0);
     }
