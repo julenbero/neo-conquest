@@ -70,6 +70,9 @@ export const RUNNER_GRID_KEY = 'runner_grid';
 /** Rejilla ilustrada con todos los enemigos. */
 export const ENEMY_GRID_KEY = 'enemy_grid';
 
+/** Rejilla ilustrada con todos los edificios. */
+export const BUILDING_GRID_KEY = 'building_grid';
+
 /** Rejilla ilustrada con todos los vehículos. */
 export const VEHICLE_GRID_KEY = 'vehicle_grid';
 
@@ -77,6 +80,7 @@ export const EXTERNAL_SPRITE_FILES: Readonly<Record<string, string>> = {
   [RUNNER_GRID_KEY]: 'runner_grid.png',
   [ENEMY_GRID_KEY]: 'enemy_grid.png',
   [VEHICLE_GRID_KEY]: 'vehicle_grid.png',
+  [BUILDING_GRID_KEY]: 'building_grid.png',
 };
 
 /** Región rectangular dentro de una textura, en píxeles de origen. */
@@ -264,6 +268,54 @@ export const VEHICLE_GRID_REGIONS: Readonly<Record<string, SpriteRegion>> = {
 };
 
 /**
+ * Regiones de `building_grid.png`: cada fila (0-3) agrupa sus variantes
+ * de columna (building_<fila>_<col>). Ajusta aquí las coordenadas si
+ * cambia la ilustración.
+ */
+export const BUILDING_GRID_REGIONS: Readonly<Record<string, SpriteRegion>> = {
+  ['building_0_0']: { x: 69, y: 90, width: 222, height: 266 },
+  ['building_0_1']: { x: 317, y: 110, width: 237, height: 250 },
+  ['building_0_2']: { x: 610, y: 90, width: 182, height: 270 },
+  ['building_0_3']: { x: 835, y: 110, width: 227, height: 250 },
+  ['building_0_4']: { x: 1107, y: 91, width: 209, height: 266 },
+  ['building_0_5']: { x: 1365, y: 91, width: 218, height: 265 },
+  ['building_0_6']: { x: 1623, y: 95, width: 231, height: 264 },
+  ['building_0_7']: { x: 1897, y: 90, width: 181, height: 270 },
+  ['building_0_8']: { x: 2135, y: 87, width: 237, height: 271 },
+  ['building_0_9']: { x: 2398, y: 90, width: 221, height: 278 },
+  ['building_1_0']: { x: 69, y: 424, width: 221, height: 260 },
+  ['building_1_1']: { x: 330, y: 455, width: 220, height: 228 },
+  ['building_1_2']: { x: 605, y: 419, width: 179, height: 268 },
+  ['building_1_3']: { x: 844, y: 441, width: 222, height: 246 },
+  ['building_1_4']: { x: 1107, y: 468, width: 220, height: 215 },
+  ['building_1_5']: { x: 1374, y: 454, width: 210, height: 229 },
+  ['building_1_6']: { x: 1625, y: 440, width: 220, height: 247 },
+  ['building_1_7']: { x: 1904, y: 419, width: 180, height: 268 },
+  ['building_1_8']: { x: 2138, y: 415, width: 221, height: 268 },
+  ['building_1_9']: { x: 2398, y: 424, width: 221, height: 259 },
+  ['building_2_0']: { x: 96, y: 754, width: 192, height: 368 },
+  ['building_2_1']: { x: 341, y: 742, width: 200, height: 373 },
+  ['building_2_2']: { x: 607, y: 741, width: 173, height: 373 },
+  ['building_2_3']: { x: 858, y: 762, width: 196, height: 352 },
+  ['building_2_4']: { x: 1110, y: 754, width: 191, height: 360 },
+  ['building_2_5']: { x: 1366, y: 755, width: 192, height: 358 },
+  ['building_2_6']: { x: 1635, y: 762, width: 194, height: 352 },
+  ['building_2_7']: { x: 1908, y: 743, width: 174, height: 371 },
+  ['building_2_8']: { x: 2149, y: 770, width: 198, height: 344 },
+  ['building_2_9']: { x: 2424, y: 753, width: 192, height: 369 },
+  ['building_3_0']: { x: 71, y: 1174, width: 216, height: 273 },
+  ['building_3_1']: { x: 323, y: 1160, width: 233, height: 282 },
+  ['building_3_2']: { x: 597, y: 1163, width: 199, height: 280 },
+  ['building_3_3']: { x: 840, y: 1181, width: 230, height: 260 },
+  ['building_3_4']: { x: 1108, y: 1182, width: 215, height: 260 },
+  ['building_3_5']: { x: 1365, y: 1202, width: 216, height: 240 },
+  ['building_3_6']: { x: 1618, y: 1182, width: 231, height: 259 },
+  ['building_3_7']: { x: 1891, y: 1160, width: 201, height: 282 },
+  ['building_3_8']: { x: 2132, y: 1196, width: 232, height: 246 },
+  ['building_3_9']: { x: 2403, y: 1175, width: 214, height: 272 },
+};
+
+/**
  * Distancia de color máxima (canales RGB) para considerar que un píxel del
  * borde pertenece al fondo claro de la rejilla.
  */
@@ -426,6 +478,11 @@ export class TextureGenerator {
       scene,
       VEHICLE_GRID_KEY,
       VEHICLE_GRID_REGIONS,
+    );
+    TextureGenerator.extractSpriteGrid(
+      scene,
+      BUILDING_GRID_KEY,
+      BUILDING_GRID_REGIONS,
     );
 
     for (const style of RUNNER_STYLES) {
