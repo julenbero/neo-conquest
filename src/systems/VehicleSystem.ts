@@ -482,7 +482,19 @@ export class VehicleSystem {
     });
   }
 
-  private tryEnterVehicle(now: number): void {
+  /**
+   * Fuerza la entrada al blindado (p. ej. al recoger la llave del vehículo),
+   * sin requerir proximidad. Devuelve true si el jugador ya está conduciendo.
+   */
+  enterVehicleFromPickup(): boolean {
+    if (this.driving || this.wrecked) {
+      return false;
+    }
+    this.tryEnterVehicle(this.scene.time.now, true);
+    return this.driving;
+  }
+
+  private tryEnterVehicle(now: number, ignoreDistance = false): void {
     if (this.wrecked) {
       return;
     }
@@ -499,7 +511,7 @@ export class VehicleSystem {
       this.vehicle.y,
     );
 
-    if (distance > ENTER_DISTANCE) {
+    if (!ignoreDistance && distance > ENTER_DISTANCE) {
       return;
     }
 

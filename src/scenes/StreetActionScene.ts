@@ -7,6 +7,7 @@ import { VehicleSystem } from '../systems/VehicleSystem';
 import { WeaponSystem } from '../systems/WeaponSystem';
 import { EnemyAISystem } from '../systems/EnemyAISystem';
 import { CrowdSystem } from '../systems/CrowdSystem';
+import { PickupSystem } from '../systems/PickupSystem';
 import {
   getDistrictPersonality,
   type DistrictPersonality,
@@ -327,6 +328,7 @@ export class StreetActionScene extends Phaser.Scene {
   private dummies!: Phaser.Physics.Arcade.StaticGroup;
   private enemyAiSystem!: EnemyAISystem;
   private crowdSystem: CrowdSystem | null = null;
+  private pickupSystem: PickupSystem | null = null;
   private districtPersonality: DistrictPersonality = getDistrictPersonality();
   private hud!: HudOverlay;
   private runnerKeys!: Phaser.Input.Keyboard.Key[];
@@ -523,6 +525,15 @@ export class StreetActionScene extends Phaser.Scene {
       panicIndicatorColor: this.districtPersonality.palette.accentCss,
     });
 
+    // Recompensas recogibles: escudo, arma y llave del blindado.
+    this.pickupSystem = new PickupSystem(this, {
+      player: this.player,
+      weaponSystem: this.weaponSystem,
+      vehicleSystem: this.vehicleSystem,
+      findOpenPosition: (preferred, margin) =>
+        this.findOpenWorldPosition(preferred, margin),
+    });
+
     this.createAbilityVisuals();
     this.createSceneLabel();
     this.createResolutionNotice();
@@ -586,6 +597,7 @@ export class StreetActionScene extends Phaser.Scene {
     this.weaponSystem.update(delta);
     this.enemyAiSystem.update();
     this.crowdSystem?.update(_time, delta);
+    this.pickupSystem?.update(_time);
     this.updateBuildingFireEffects(_time);
     this.updateHud();
     this.checkIncursionResolution();

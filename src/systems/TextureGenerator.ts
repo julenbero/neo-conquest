@@ -876,6 +876,13 @@ export const FLAME_PARTICLE_TEXTURE_KEY = 'flame-particle';
 /** Partícula procedural de polvo para los pies al correr. */
 export const DUST_PARTICLE_TEXTURE_KEY = 'dust-particle';
 
+/** Texturas procedurales de las recompensas recogibles del distrito. */
+export const PICKUP_TEXTURE_KEYS = {
+  shield: 'pickup-shield',
+  weapon: 'pickup-weapon',
+  vehicle: 'pickup-vehicle',
+} as const;
+
 const CHARACTER_SIZE = 48;
 const VEHICLE_WIDTH = 76;
 const VEHICLE_HEIGHT = 44;
@@ -1026,6 +1033,7 @@ export class TextureGenerator {
     TextureGenerator.generateSmokeParticle(scene);
     TextureGenerator.generateFlameParticle(scene);
     TextureGenerator.generateDustParticle(scene);
+    TextureGenerator.generatePickupTextures(scene);
   }
 
   // -------------------------------------------------------------------------
@@ -1924,6 +1932,64 @@ export class TextureGenerator {
     g.fillCircle(16, 16, 7);
 
     TextureGenerator.finish(g, key, 32, 32);
+  }
+
+  /** Genera los iconos de recompensa: escudo, arma y llave del vehículo. */
+  private static generatePickupTextures(scene: Phaser.Scene): void {
+    // Escudo: escudo azul con una cruz de energía.
+    if (!scene.textures.exists(PICKUP_TEXTURE_KEYS.shield)) {
+      const shield = TextureGenerator.begin(scene);
+      shield.fillStyle(0x22d3ee, 0.18);
+      shield.fillCircle(22, 22, 20);
+      shield.fillStyle(0x0ea5e9, 1);
+      shield.fillPoints(
+        [
+          { x: 22, y: 4 },
+          { x: 36, y: 9 },
+          { x: 36, y: 22 },
+          { x: 22, y: 40 },
+          { x: 8, y: 22 },
+          { x: 8, y: 9 },
+        ],
+        true,
+      );
+      shield.fillStyle(0xe0f2fe, 1);
+      shield.fillRoundedRect(19, 13, 6, 18, 2);
+      shield.fillRoundedRect(13, 19, 18, 6, 2);
+      TextureGenerator.finish(shield, PICKUP_TEXTURE_KEYS.shield, 44, 44);
+    }
+
+    // Arma: caja táctica con la silueta de un fusil.
+    if (!scene.textures.exists(PICKUP_TEXTURE_KEYS.weapon)) {
+      const weapon = TextureGenerator.begin(scene);
+      weapon.fillStyle(0xf59e0b, 0.16);
+      weapon.fillCircle(24, 18, 17);
+      weapon.fillStyle(0x92400e, 1);
+      weapon.fillRoundedRect(4, 10, 40, 20, 3);
+      weapon.lineStyle(2, 0xfbbf24, 1);
+      weapon.strokeRoundedRect(4, 10, 40, 20, 3);
+      weapon.lineStyle(4, 0x111827, 1);
+      weapon.lineBetween(10, 21, 36, 21);
+      weapon.lineBetween(16, 21, 14, 28);
+      weapon.lineBetween(29, 21, 31, 27);
+      weapon.fillStyle(0xfde68a, 1);
+      weapon.fillCircle(39, 21, 3);
+      TextureGenerator.finish(weapon, PICKUP_TEXTURE_KEYS.weapon, 48, 36);
+    }
+
+    // Vehículo: llave dorada del blindado.
+    if (!scene.textures.exists(PICKUP_TEXTURE_KEYS.vehicle)) {
+      const vehicle = TextureGenerator.begin(scene);
+      vehicle.lineStyle(5, 0xfacc15, 1);
+      vehicle.strokeCircle(13, 16, 9);
+      vehicle.lineStyle(4, 0xfacc15, 1);
+      vehicle.lineBetween(20, 16, 42, 16);
+      vehicle.lineBetween(34, 16, 34, 25);
+      vehicle.lineBetween(41, 16, 41, 23);
+      vehicle.fillStyle(0xfde68a, 1);
+      vehicle.fillCircle(42, 16, 3);
+      TextureGenerator.finish(vehicle, PICKUP_TEXTURE_KEYS.vehicle, 48, 32);
+    }
   }
 
   private static generateSmokeParticle(scene: Phaser.Scene): void {
