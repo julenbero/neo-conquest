@@ -929,7 +929,6 @@ export class StreetActionScene extends Phaser.Scene {
     if (this.player.activateNextAliveRunner()) {
       this.weaponSystem.equipWeapon(this.player.activeProfile.weaponId);
       this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
-      this.startActiveRunnerBeam();
     }
   }
 
@@ -1111,7 +1110,6 @@ export class StreetActionScene extends Phaser.Scene {
     }
 
     this.weaponSystem.equipWeapon(this.player.activeProfile.weaponId);
-    this.startActiveRunnerBeam();
   }
 
   /** Teclas Space y Q para activar la habilidad del runner activo. */
