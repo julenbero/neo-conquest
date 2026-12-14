@@ -1365,11 +1365,18 @@ export class StreetActionScene extends Phaser.Scene {
     x: number;
     y: number;
   }): { x: number; y: number } {
-    let fallback = this.findOpenWorldPosition(playerSpawn, 45);
+    const minDistance = 95;
+    let best = this.findOpenWorldPosition(playerSpawn, 45);
+    let bestDistance = Phaser.Math.Distance.Between(
+      best.x,
+      best.y,
+      playerSpawn.x,
+      playerSpawn.y,
+    );
 
-    for (let attempt = 0; attempt < 16; attempt += 1) {
+    for (let attempt = 0; attempt < 24; attempt += 1) {
       const angle = Math.random() * Math.PI * 2;
-      const distance = Phaser.Math.Between(55, 90);
+      const distance = Phaser.Math.Between(110, 165);
       const candidate = this.findOpenWorldPosition(
         {
           x: playerSpawn.x + Math.cos(angle) * distance,
@@ -1377,20 +1384,22 @@ export class StreetActionScene extends Phaser.Scene {
         },
         45,
       );
-      fallback = candidate;
-      if (
-        Phaser.Math.Distance.Between(
-          candidate.x,
-          candidate.y,
-          playerSpawn.x,
-          playerSpawn.y,
-        ) >= 38
-      ) {
+      const candidateDistance = Phaser.Math.Distance.Between(
+        candidate.x,
+        candidate.y,
+        playerSpawn.x,
+        playerSpawn.y,
+      );
+      if (candidateDistance > bestDistance) {
+        best = candidate;
+        bestDistance = candidateDistance;
+      }
+      if (candidateDistance >= minDistance) {
         return candidate;
       }
     }
 
-    return fallback;
+    return best;
   }
 
   /**
