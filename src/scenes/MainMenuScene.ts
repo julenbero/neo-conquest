@@ -1,4 +1,9 @@
 import Phaser from 'phaser';
+import {
+  CAMPAIGN_SAVE_KEY,
+  SQUAD_SNAPSHOT_KEY,
+  type CampaignSave,
+} from '../types/strategy';
 
 const DESIGN_WIDTH = 1280;
 const DESIGN_HEIGHT = 720;
@@ -8,12 +13,22 @@ const BACKGROUND_RIGHT = DESIGN_WIDTH / 2 + BACKGROUND_SIZE / 2;
 const BACKGROUND_TOP = DESIGN_HEIGHT / 2 - BACKGROUND_SIZE / 2;
 const BACKGROUND_BOTTOM = DESIGN_HEIGHT / 2 + BACKGROUND_SIZE / 2;
 const FONT_FAMILY = 'monospace';
+const AUDIO_MUTED_KEY = 'ndc-audio-muted';
+const CREDITS_REGISTRY_KEY = 'ndc-campaign-credits';
 
 type MenuView = 'main' | 'rules' | 'controls';
 
 interface MenuButton {
-  background: Phaser.GameObjects.Rectangle;
+  container: Phaser.GameObjects.Container;
+  visual: Phaser.GameObjects.Graphics;
+  hitArea: Phaser.GameObjects.Rectangle;
   label: Phaser.GameObjects.Text;
+  markerLeft: Phaser.GameObjects.Graphics;
+  markerRight: Phaser.GameObjects.Graphics;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
   color: number;
   filled: boolean;
   view: MenuView;
@@ -85,6 +100,11 @@ export class MainMenuScene extends Phaser.Scene {
   private currentView: MenuView = 'main';
   private selectedButton: MenuButton | null = null;
   private starting = false;
+  private viewportFrame: Phaser.GameObjects.Graphics | null = null;
+  private audioButton: MenuButton | null = null;
+  private audioMuted = false;
+  private titleTop: Phaser.GameObjects.Text | null = null;
+  private titleBottom: Phaser.GameObjects.Text | null = null;
   private keyUp!: Phaser.Input.Keyboard.Key;
   private keyDown!: Phaser.Input.Keyboard.Key;
   private keyW!: Phaser.Input.Keyboard.Key;
@@ -108,6 +128,12 @@ export class MainMenuScene extends Phaser.Scene {
     this.currentView = 'main';
     this.selectedButton = null;
     this.starting = false;
+    this.audioButton = null;
+    this.titleTop = null;
+    this.titleBottom = null;
+    this.audioMuted = this.loadAudioMuted();
+    this.sound.setMute(this.audioMuted);
+    this.registry.set(AUDIO_MUTED_KEY, this.audioMuted);
 
     this.scale.on(Phaser.Scale.Events.RESIZE, this.handleResize);
     this.applyResponsiveCamera(this.scale.width, this.scale.height);
@@ -116,6 +142,8 @@ export class MainMenuScene extends Phaser.Scene {
     });
 
     this.drawBackground();
+    this.viewportFrame = this.add.graphics().setDepth(45);
+    this.drawViewportFrame();
 
     this.mainContainer = this.add.container(0, 0).setDepth(10);
     this.rulesContainer = this.add.container(0, 0).setDepth(30);
@@ -128,7 +156,14 @@ export class MainMenuScene extends Phaser.Scene {
     this.showView('main');
   }
 
-  update(): void {
+  update(time: number): void {
+    if (this.selectedButton) {
+      const pulse = Math.sin(time / 220) * 3;
+      const markerOffset = this.selectedButton.width / 2 - 24;
+      this.selectedButton.markerLeft.x = -markerOffset + pulse;
+      this.selectedButton.markerRight.x = markerOffset - pulse;
+    }
+
     if (
       Phaser.Input.Keyboard.JustDown(this.keyUp) ||
       Phaser.Input.Keyboard.JustDown(this.keyW)
@@ -162,6 +197,47 @@ export class MainMenuScene extends Phaser.Scene {
     camera.setBackgroundColor(0x04070f);
     camera.setZoom(zoom);
     camera.centerOn(DESIGN_WIDTH / 2, DESIGN_HEIGHT / 2);
+    this.drawViewportFrame();
+  }
+
+  /** Viñeta y marcos HUD alineados con los bordes reales del viewport. */
+  private drawViewportFrame(): void {
+    if (!this.viewportFrame) {
+      return;
+    }
+    const view = this.cameras.main.worldView;
+    const frame = this.viewportFrame;
+    frame.clear();
+
+    for (let index = 0; index < 18; index += 1) {
+      const inset = index * 7;
+      frame.lineStyle(8, 0x000000, 0.13 * (1 - index / 18));
+      frame.strokeRect(
+        view.x + inset,
+        view.y + inset,
+        Math.max(0, view.width - inset * 2),
+        Math.max(0, view.height - inset * 2),
+      );
+    }
+
+    const inset = 18;
+    const length = 34;
+    const left = view.x + inset;
+    const right = view.right - inset;
+    const top = view.y + inset;
+    const bottom = view.bottom - inset;
+    frame.lineStyle(2, 0x22d3ee, 0.72);
+    frame.lineBetween(left, top, left + length, top);
+    frame.lineBetween(left, top, left, top + length);
+    frame.lineBetween(right, top, right - length, top);
+    frame.lineBetween(right, top, right, top + length);
+    frame.lineBetween(left, bottom, left + length, bottom);
+    frame.lineBetween(left, bottom, left, bottom - length);
+    frame.lineBetween(right, bottom, right - length, bottom);
+    frame.lineBetween(right, bottom, right, bottom - length);
+    frame.lineStyle(1, 0xff2bd6, 0.5);
+    frame.lineBetween(left + 8, top + 8, left + 24, top + 8);
+    frame.lineBetween(right - 8, bottom - 8, right - 24, bottom - 8);
   }
 
   private drawBackground(): void {
@@ -196,7 +272,48 @@ export class MainMenuScene extends Phaser.Scene {
       background.lineBetween(BACKGROUND_LEFT, y, BACKGROUND_RIGHT, y);
     }
 
-    // Silueta urbana determinista extendida simétricamente por ambos lados.
+    const antennaTips: Array<{ x: number; y: number; color: number }> = [];
+
+    // Capa lejana: edificios difusos y ventanas tenues.
+    let farX = BACKGROUND_LEFT - 20;
+    let farIndex = 0;
+    while (farX < BACKGROUND_RIGHT + 20) {
+      const farWidth = 92 + ((farIndex * 53) % 72);
+      const farHeight = 118 + ((farIndex * 61) % 176);
+      const farTop = 622 - farHeight;
+      background.fillStyle(0x0a1728, 0.48);
+      background.fillRect(farX, farTop, farWidth, farHeight);
+      background.lineStyle(1, 0x164e63, 0.2);
+      background.strokeRect(farX, farTop, farWidth, farHeight);
+
+      if (farIndex % 3 === 1) {
+        const antennaX = farX + farWidth / 2;
+        background.lineStyle(1, 0x155e75, 0.55);
+        background.lineBetween(antennaX, farTop, antennaX, farTop - 26);
+        background.lineBetween(antennaX - 7, farTop - 20, antennaX + 7, farTop - 20);
+        antennaTips.push({
+          x: antennaX,
+          y: farTop - 28,
+          color: farIndex % 6 === 1 ? 0xff3355 : 0x22d3ee,
+        });
+      }
+
+      for (let wy = farTop + 24; wy < 610; wy += 24) {
+        for (let wx = farX + 12; wx < farX + farWidth - 12; wx += 22) {
+          if (Math.abs(wx * 13 + wy * 7 + farIndex * 17) % 9 < 2) {
+            background.fillStyle(
+              wx % 44 === 12 ? 0x67e8f9 : 0xfacc15,
+              0.1,
+            );
+            background.fillRect(wx, wy, 4, 6);
+          }
+        }
+      }
+      farX += farWidth + 16;
+      farIndex += 1;
+    }
+
+    // Silueta urbana cercana determinista, extendida por ambos lados.
     let buildingX = BACKGROUND_LEFT - 16;
     const heights = [92, 148, 112, 184, 126, 160, 104, 196, 138, 118, 172, 98, 150, 128, 186, 112];
     let index = 0;
@@ -211,10 +328,26 @@ export class MainMenuScene extends Phaser.Scene {
       background.fillStyle(index % 3 === 0 ? 0x22d3ee : 0xff2bd6, 0.55);
       background.fillRect(buildingX + 10, top + 14, width - 20, 3);
 
+      if (index % 4 === 1) {
+        const antennaX = buildingX + width * 0.62;
+        background.lineStyle(1, 0x0e7490, 0.75);
+        background.lineBetween(antennaX, top, antennaX, top - 30);
+        background.lineBetween(antennaX - 8, top - 22, antennaX + 8, top - 22);
+        antennaTips.push({
+          x: antennaX,
+          y: top - 32,
+          color: index % 8 === 1 ? 0xff3355 : 0x22d3ee,
+        });
+      }
+
       for (let wy = top + 30; wy < 610; wy += 18) {
         for (let wx = buildingX + 10; wx < buildingX + width - 10; wx += 16) {
-          if ((wx * 7 + wy * 3 + index * 11) % 5 !== 0) {
-            background.fillStyle(0xfacc15, 0.28);
+          const hash = Math.abs(wx * 31 + wy * 17 + index * 13) % 11;
+          if (hash < 3) {
+            background.fillStyle(
+              hash === 0 ? 0x67e8f9 : hash === 1 ? 0xfacc15 : 0xff7ad9,
+              hash === 0 ? 0.3 : 0.18,
+            );
             background.fillRect(wx, wy, 5, 7);
           }
         }
@@ -227,6 +360,20 @@ export class MainMenuScene extends Phaser.Scene {
     background.lineBetween(BACKGROUND_LEFT, 622, BACKGROUND_RIGHT, 622);
     background.fillStyle(0x020617, 0.62);
     background.fillRect(BACKGROUND_LEFT, 622, BACKGROUND_SIZE, BACKGROUND_BOTTOM - 622);
+
+    for (const tip of antennaTips) {
+      const beacon = this.add
+        .circle(tip.x, tip.y, 2.4, tip.color, 0.85)
+        .setDepth(3)
+        .setBlendMode(Phaser.BlendModes.ADD);
+      this.tweens.add({
+        targets: beacon,
+        alpha: 0.08,
+        duration: 700 + ((tip.x + 2000) % 700),
+        yoyo: true,
+        repeat: -1,
+      });
+    }
 
     for (let index = 0; index < 26; index += 1) {
       const star = this.add
@@ -248,6 +395,15 @@ export class MainMenuScene extends Phaser.Scene {
         yoyo: true,
         repeat: -1,
       });
+      this.tweens.add({
+        targets: star,
+        x: star.x + ((index % 3) - 1) * 18,
+        y: star.y - 10,
+        duration: 2600 + (index % 4) * 450,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
     }
 
     const scanline = this.add
@@ -260,11 +416,129 @@ export class MainMenuScene extends Phaser.Scene {
       duration: 7000,
       repeat: -1,
     });
+
+    this.createAerialPatrols();
+  }
+
+  /** Patrullas aéreas tenues que cruzan el cielo en sentidos opuestos. */
+  private createAerialPatrols(): void {
+    const first = this.createAerialPatrol();
+    first.setPosition(-600, 150).setScale(1, 1);
+    this.tweens.add({
+      targets: first,
+      x: 2380,
+      duration: 42000,
+      repeat: -1,
+      ease: 'None',
+    });
+    this.tweens.add({
+      targets: first,
+      y: 166,
+      duration: 2800,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+
+    const second = this.createAerialPatrol();
+    second.setPosition(2380, 104).setScale(-0.72, 0.72);
+    this.tweens.add({
+      targets: second,
+      x: -1100,
+      duration: 52000,
+      delay: 7000,
+      repeat: -1,
+      ease: 'None',
+    });
+    this.tweens.add({
+      targets: second,
+      y: 118,
+      duration: 3400,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+  }
+
+  private createAerialPatrol(): Phaser.GameObjects.Container {
+    const container = this.add.container(-1100, 150).setDepth(3);
+
+    const light = this.add.graphics().setBlendMode(Phaser.BlendModes.ADD);
+    light.fillStyle(0x67e8f9, 0.045);
+    light.fillTriangle(10, 10, 74, 150, 164, 150);
+    light.fillStyle(0xa5f3fc, 0.03);
+    light.fillTriangle(12, 10, 52, 132, 108, 132);
+
+    const body = this.add.graphics();
+    body.fillStyle(0x020617, 0.84);
+    body.fillEllipse(0, 0, 92, 26);
+    body.fillTriangle(-36, -2, -80, -9, -74, 8);
+    body.fillCircle(31, 1, 13);
+    body.lineStyle(1.5, 0x67e8f9, 0.42);
+    body.strokeEllipse(0, 0, 92, 26);
+    body.lineBetween(-30, 11, 36, 13);
+    body.lineBetween(-18, 13, -18, 20);
+    body.lineBetween(26, 13, 26, 20);
+    body.lineBetween(-26, 20, 36, 20);
+
+    const rotor = this.add.rectangle(0, -15, 98, 2, 0x67e8f9, 0.45);
+    const tailRotor = this.add.rectangle(-76, 0, 2, 18, 0xa5f3fc, 0.4);
+    const beacon = this.add
+      .circle(37, -8, 3, 0xff3355, 0.9)
+      .setBlendMode(Phaser.BlendModes.ADD);
+
+    container.add([light, body, rotor, tailRotor, beacon]);
+    this.tweens.add({
+      targets: rotor,
+      scaleX: 0.25,
+      duration: 180,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+    this.tweens.add({
+      targets: beacon,
+      alpha: 0.1,
+      duration: 520,
+      yoyo: true,
+      repeat: -1,
+    });
+    return container;
   }
 
   private createMainMenu(): void {
+    const badge = this.add.graphics();
+    badge.fillStyle(0x04121f, 0.84);
+    badge.fillRoundedRect(360, 66, 560, 36, 8);
+    badge.lineStyle(1, 0x22d3ee, 0.65);
+    badge.strokeRoundedRect(360, 66, 560, 36, 8);
+    badge.lineStyle(3, 0xff2bd6, 0.8);
+    badge.lineBetween(360, 76, 360, 92);
+    badge.lineBetween(920, 76, 920, 92);
+    badge.fillStyle(0x67e8f9, 0.75);
+    badge.fillRect(860, 78, 5, 12);
+    badge.fillRect(870, 78, 5, 12);
+    badge.fillRect(880, 78, 5, 12);
+    this.mainContainer.add(badge);
+
+    const indicatorColors = [0x34d399, 0x22d3ee, 0xff2bd6];
+    indicatorColors.forEach((color, index) => {
+      const indicator = this.add
+        .circle(392 + index * 18, 84, 3, color, 0.95)
+        .setBlendMode(Phaser.BlendModes.ADD);
+      this.mainContainer.add(indicator);
+      this.tweens.add({
+        targets: indicator,
+        alpha: 0.25,
+        duration: 650 + index * 170,
+        yoyo: true,
+        repeat: -1,
+        delay: index * 160,
+      });
+    });
+
     const kicker = this.add
-      .text(DESIGN_WIDTH / 2, 86, 'SYNDICATE ZERO // NEO-ANDES MEGACITY', {
+      .text(DESIGN_WIDTH / 2, 84, 'SYNDICATE ZERO // NEO-ANDES MEGACITY', {
         fontFamily: FONT_FAMILY,
         fontSize: '13px',
         letterSpacing: 3,
@@ -294,6 +568,28 @@ export class MainMenuScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
     titleBottom.setShadow(0, 0, '#ff2bd6', 12, true, true);
+    this.titleTop = titleTop;
+    this.titleBottom = titleBottom;
+
+    const divider = this.add.graphics();
+    divider.lineStyle(2, 0x22d3ee, 0.75);
+    divider.lineBetween(430, 250, 608, 250);
+    divider.lineBetween(672, 250, 850, 250);
+    divider.lineStyle(2, 0xff2bd6, 0.8);
+    divider.lineBetween(430, 242, 430, 258);
+    divider.lineBetween(850, 242, 850, 258);
+    divider.fillStyle(0xff2bd6, 0.95);
+    divider.fillPoints(
+      [
+        new Phaser.Math.Vector2(640, 242),
+        new Phaser.Math.Vector2(648, 250),
+        new Phaser.Math.Vector2(640, 258),
+        new Phaser.Math.Vector2(632, 250),
+      ],
+      true,
+    );
+    this.mainContainer.add(divider);
+
     this.tweens.add({
       targets: [titleTop, titleBottom],
       scale: 1.015,
@@ -302,11 +598,20 @@ export class MainMenuScene extends Phaser.Scene {
       repeat: -1,
       ease: 'Sine.easeInOut',
     });
+    this.tweens.add({
+      targets: [titleTop, titleBottom],
+      alpha: 0.94,
+      duration: 1500,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+    this.scheduleTitleGlitch();
 
     const subtitle = this.add
       .text(
         DESIGN_WIDTH / 2,
-        272,
+        264,
         'Conquista los 15 distritos de Neo-Andes compaginando estrategia por turnos e incursiones de acción en tiempo real.',
         {
           fontFamily: FONT_FAMILY,
@@ -319,24 +624,86 @@ export class MainMenuScene extends Phaser.Scene {
       )
       .setOrigin(0.5, 0);
 
-    const startButton = this.createButton(
-      this.mainContainer,
-      DESIGN_WIDTH / 2,
-      368,
-      440,
-      58,
-      'INICIAR JUEGO',
-      0xff2bd6,
-      true,
-      () => this.startGame(),
-      'main',
-      '17px',
-    );
-    void startButton;
+    const savedCampaign = this.loadSavedCampaign();
+    const hasSave =
+      savedCampaign !== null ||
+      this.registry.get(CREDITS_REGISTRY_KEY) !== undefined ||
+      this.registry.get(SQUAD_SNAPSHOT_KEY) !== undefined;
+    let nextButtonY = hasSave ? 352 : 368;
+
+    if (hasSave) {
+      const ownedDistricts = savedCampaign
+        ? savedCampaign.districts.filter(
+            (district) => district.owner === 'player_runners',
+          ).length
+        : 0;
+      const saveStatus = this.add
+        .text(
+          DESIGN_WIDTH / 2,
+          312,
+          savedCampaign
+            ? `PROGRESO DETECTADO · ${savedCampaign.credits.toLocaleString('es-ES')}¢ · ${ownedDistricts}/15 DISTRITOS`
+            : 'PROGRESO DETECTADO EN ESTA SESIÓN',
+          {
+            fontFamily: FONT_FAMILY,
+            fontSize: '11px',
+            fontStyle: 'bold',
+            letterSpacing: 1,
+            color: '#4ef2d8',
+          },
+        )
+        .setOrigin(0.5);
+      this.mainContainer.add(saveStatus);
+
+      this.createButton(
+        this.mainContainer,
+        DESIGN_WIDTH / 2,
+        nextButtonY,
+        440,
+        54,
+        'CONTINUAR CAMPAÑA',
+        0x22d3ee,
+        true,
+        () => this.startGame(false),
+        'main',
+        '16px',
+      );
+      nextButtonY += 62;
+      this.createButton(
+        this.mainContainer,
+        DESIGN_WIDTH / 2,
+        nextButtonY,
+        440,
+        54,
+        'NUEVA CAMPAÑA',
+        0xff2bd6,
+        false,
+        () => this.startGame(true),
+        'main',
+        '15px',
+      );
+      nextButtonY += 62;
+    } else {
+      this.createButton(
+        this.mainContainer,
+        DESIGN_WIDTH / 2,
+        nextButtonY,
+        440,
+        58,
+        'INICIAR JUEGO',
+        0xff2bd6,
+        true,
+        () => this.startGame(true),
+        'main',
+        '17px',
+      );
+      nextButtonY += 74;
+    }
+
     this.createButton(
       this.mainContainer,
       DESIGN_WIDTH / 2,
-      442,
+      nextButtonY,
       440,
       54,
       'REGLAS DEL JUEGO',
@@ -346,10 +713,11 @@ export class MainMenuScene extends Phaser.Scene {
       'main',
       '15px',
     );
+    nextButtonY += hasSave ? 62 : 72;
     this.createButton(
       this.mainContainer,
       DESIGN_WIDTH / 2,
-      514,
+      nextButtonY,
       440,
       54,
       'CONTROLES',
@@ -358,6 +726,20 @@ export class MainMenuScene extends Phaser.Scene {
       () => this.showView('controls'),
       'main',
       '15px',
+    );
+
+    this.audioButton = this.createButton(
+      this.mainContainer,
+      1140,
+      38,
+      190,
+      34,
+      this.audioMuted ? 'SFX · MÚSICA OFF' : 'SFX · MÚSICA ON',
+      0x22d3ee,
+      false,
+      () => this.toggleAudio(),
+      'main',
+      '11px',
     );
 
     const footer = this.add
@@ -374,6 +756,90 @@ export class MainMenuScene extends Phaser.Scene {
       .setOrigin(0.5);
 
     this.mainContainer.add([kicker, titleTop, titleBottom, subtitle, footer]);
+  }
+
+  /** Micro-desplazamiento ocasional del título, sin perder legibilidad. */
+  private scheduleTitleGlitch(): void {
+    this.time.delayedCall(Phaser.Math.Between(2600, 5200), () => {
+      if (!this.titleTop || !this.titleBottom) {
+        return;
+      }
+      const topX = DESIGN_WIDTH / 2;
+      const bottomX = DESIGN_WIDTH / 2;
+      this.titleTop.setX(topX + 3).setTint(0x67e8f9);
+      this.titleBottom.setX(bottomX - 2).setTint(0xff7ad9);
+      this.time.delayedCall(75, () => {
+        this.titleTop?.setX(topX).clearTint();
+        this.titleBottom?.setX(bottomX).clearTint();
+        this.scheduleTitleGlitch();
+      });
+    });
+  }
+
+  private loadSavedCampaign(): CampaignSave | null {
+    try {
+      const raw = window.localStorage.getItem(CAMPAIGN_SAVE_KEY);
+      if (!raw) {
+        return null;
+      }
+      const parsed = JSON.parse(raw) as Partial<CampaignSave>;
+      if (
+        parsed.version !== 1 ||
+        typeof parsed.credits !== 'number' ||
+        !Number.isFinite(parsed.credits) ||
+        !Array.isArray(parsed.districts)
+      ) {
+        return null;
+      }
+      return {
+        version: 1,
+        credits: Math.max(0, Math.floor(parsed.credits)),
+        reinforcementPoints:
+          typeof parsed.reinforcementPoints === 'number'
+            ? parsed.reinforcementPoints
+            : 3,
+        districts: parsed.districts.filter(
+          (district) =>
+            typeof district?.id === 'string' &&
+            typeof district?.owner === 'string' &&
+            typeof district?.garrison === 'number' &&
+            Number.isFinite(district.garrison) &&
+            typeof district?.fortificationLevel === 'number' &&
+            Number.isFinite(district.fortificationLevel),
+        ),
+        savedAt:
+          typeof parsed.savedAt === 'number' ? parsed.savedAt : 0,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  private loadAudioMuted(): boolean {
+    try {
+      const stored = window.localStorage.getItem(AUDIO_MUTED_KEY);
+      if (stored !== null) {
+        return stored === '1';
+      }
+    } catch {
+      // Se usa el registro de Phaser como respaldo.
+    }
+    return this.registry.get(AUDIO_MUTED_KEY) === true;
+  }
+
+  private toggleAudio(): void {
+    this.audioMuted = !this.audioMuted;
+    this.sound.setMute(this.audioMuted);
+    this.registry.set(AUDIO_MUTED_KEY, this.audioMuted);
+    try {
+      window.localStorage.setItem(AUDIO_MUTED_KEY, this.audioMuted ? '1' : '0');
+    } catch {
+      // El registro conserva la preferencia durante la sesión.
+    }
+    this.audioButton?.label.setText(
+      this.audioMuted ? 'SFX · MÚSICA OFF' : 'SFX · MÚSICA ON',
+    );
+    this.refreshButtonStates();
   }
 
   private createRulesPanel(): void {
@@ -508,7 +974,7 @@ export class MainMenuScene extends Phaser.Scene {
   }
 
   private createButton(
-    container: Phaser.GameObjects.Container,
+    parent: Phaser.GameObjects.Container,
     x: number,
     y: number,
     width: number,
@@ -520,13 +986,17 @@ export class MainMenuScene extends Phaser.Scene {
     view: MenuView,
     fontSize = '14px',
   ): MenuButton {
-    const background = this.add
-      .rectangle(x, y, width, height, filled ? color : 0x0b1220, filled ? 0.2 : 1)
-      .setStrokeStyle(1, color, 0.85)
+    const buttonContainer = this.add.container(x, y);
+    const visual = this.add.graphics();
+    const markerOffset = width / 2 - 24;
+    const markerLeft = this.add.graphics().setPosition(-markerOffset, 0);
+    const markerRight = this.add.graphics().setPosition(markerOffset, 0);
+    const hitArea = this.add
+      .rectangle(0, 0, width, height, 0x000000, 0)
       .setInteractive({ useHandCursor: true });
 
     const text = this.add
-      .text(x, y, label, {
+      .text(0, 0, label, {
         fontFamily: FONT_FAMILY,
         fontSize,
         fontStyle: 'bold',
@@ -535,23 +1005,84 @@ export class MainMenuScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
-    container.add([background, text]);
+    buttonContainer.add([visual, markerLeft, markerRight, hitArea, text]);
+    parent.add(buttonContainer);
 
-    const button: MenuButton = { background, label: text, color, filled, view, action };
+    const button: MenuButton = {
+      container: buttonContainer,
+      visual,
+      hitArea,
+      label: text,
+      markerLeft,
+      markerRight,
+      x,
+      y,
+      width,
+      height,
+      color,
+      filled,
+      view,
+      action,
+    };
     this.allButtons.push(button);
     this.buttonsByView[view].push(button);
+    this.drawButtonVisual(button, false);
 
-    background.on('pointerover', () => {
+    hitArea.on('pointerover', () => {
       this.selectedButton = button;
       this.refreshButtonStates();
     });
-    background.on('pointerdown', () => {
+    hitArea.on('pointerdown', () => {
       this.selectedButton = button;
       this.refreshButtonStates();
       action();
     });
 
     return button;
+  }
+
+  private drawButtonVisual(button: MenuButton, selected: boolean): void {
+    const halfWidth = button.width / 2;
+    const halfHeight = button.height / 2;
+    const cut = 12;
+    const points = [
+      new Phaser.Math.Vector2(-halfWidth + cut, -halfHeight),
+      new Phaser.Math.Vector2(halfWidth - cut, -halfHeight),
+      new Phaser.Math.Vector2(halfWidth, -halfHeight + cut),
+      new Phaser.Math.Vector2(halfWidth, halfHeight - cut),
+      new Phaser.Math.Vector2(halfWidth - cut, halfHeight),
+      new Phaser.Math.Vector2(-halfWidth + cut, halfHeight),
+      new Phaser.Math.Vector2(-halfWidth, halfHeight - cut),
+      new Phaser.Math.Vector2(-halfWidth, -halfHeight + cut),
+    ];
+    const visual = button.visual;
+    visual.clear();
+    visual.fillStyle(
+      button.filled ? button.color : 0x0b1220,
+      button.filled ? (selected ? 0.34 : 0.18) : selected ? 0.16 : 0.94,
+    );
+    visual.fillPoints(points, true);
+    if (!button.filled && selected) {
+      visual.fillStyle(button.color, 0.16);
+      visual.fillPoints(points, true);
+    }
+    visual.lineStyle(selected ? 3 : 1.5, button.color, selected ? 1 : 0.78);
+    visual.strokePoints(points, true);
+
+    visual.lineStyle(1, 0xffffff, selected ? 0.22 : 0.08);
+    visual.lineBetween(-halfWidth + cut + 4, -halfHeight + 4, halfWidth - cut - 4, -halfHeight + 4);
+    visual.lineStyle(3, button.color, selected ? 0.95 : 0.32);
+    visual.lineBetween(-halfWidth, -halfHeight + cut + 3, -halfWidth, halfHeight - cut - 3);
+    visual.lineBetween(halfWidth, -halfHeight + cut + 3, halfWidth, halfHeight - cut - 3);
+
+    button.markerLeft.clear();
+    button.markerRight.clear();
+    if (selected) {
+      button.markerLeft.fillStyle(button.color, 0.95);
+      button.markerLeft.fillTriangle(-6, -7, 7, 0, -6, 7);
+      button.markerRight.fillStyle(button.color, 0.95);
+      button.markerRight.fillTriangle(6, -7, -7, 0, 6, 7);
+    }
   }
 
   private registerMenuKeys(): void {
@@ -593,18 +1124,7 @@ export class MainMenuScene extends Phaser.Scene {
   private refreshButtonStates(): void {
     for (const button of this.allButtons) {
       const selected = button === this.selectedButton;
-      button.background.setFillStyle(
-        button.filled ? button.color : 0x0b1220,
-        button.filled ? (selected ? 0.38 : 0.2) : selected ? 0.16 : 1,
-      );
-      if (!button.filled && selected) {
-        button.background.setFillStyle(button.color, 0.16);
-      }
-      button.background.setStrokeStyle(
-        selected ? 3 : 1,
-        button.color,
-        selected ? 1 : 0.75,
-      );
+      this.drawButtonVisual(button, selected);
       button.label.setColor(
         selected
           ? '#ffffff'
@@ -612,15 +1132,41 @@ export class MainMenuScene extends Phaser.Scene {
             ? '#fdf2ff'
             : '#cbd5e1',
       );
-      button.label.setScale(selected ? 1.05 : 1);
+      const markerOffset = button.width / 2 - 24;
+      button.markerLeft.setPosition(-markerOffset, 0).setAlpha(selected ? 1 : 0);
+      button.markerRight.setPosition(markerOffset, 0).setAlpha(selected ? 1 : 0);
+      this.tweens.add({
+        targets: button.container,
+        scaleX: selected ? 1.025 : 1,
+        scaleY: selected ? 1.06 : 1,
+        duration: 160,
+        ease: 'Sine.easeOut',
+        overwrite: 'auto',
+      });
     }
   }
 
-  private startGame(): void {
+  private startGame(newCampaign: boolean): void {
     if (this.starting) {
       return;
     }
     this.starting = true;
-    this.scene.start('StrategyScene');
+
+    if (newCampaign) {
+      try {
+        window.localStorage.removeItem(CAMPAIGN_SAVE_KEY);
+      } catch {
+        // La escena estratégica también limpia el respaldo en memoria.
+      }
+      this.registry.remove(CREDITS_REGISTRY_KEY);
+      this.registry.remove('ndc-pickup-credits');
+      this.registry.remove('ndc-loot-transferred');
+      this.registry.remove(SQUAD_SNAPSHOT_KEY);
+    }
+
+    this.scene.start(
+      'StrategyScene',
+      newCampaign ? { newCampaign: true } : undefined,
+    );
   }
 }

@@ -6,7 +6,9 @@ import {
   type WorldStateSource,
 } from '../services/awsService';
 import {
+  CAMPAIGN_SAVE_KEY,
   SQUAD_SNAPSHOT_KEY,
+  type CampaignSave,
   type District,
   type Faction,
   type IncursionData,
@@ -359,6 +361,8 @@ export class StrategyScene extends Phaser.Scene {
   private turnButton!: ActionButton;
   private factionTurnPending = false;
   private lastAction = 'inicio de campaña';
+  private pendingNewCampaign = false;
+  private lastCampaignSignature = '';
 
   private readonly handleResize = (gameSize: Phaser.Structs.Size): void => {
     this.applyResponsiveCamera(gameSize.width, gameSize.height);
@@ -382,7 +386,8 @@ export class StrategyScene extends Phaser.Scene {
   }
 
   /** Recibe el desenlace de la incursión al volver de StreetActionScene. */
-  init(data?: Partial<IncursionResult>): void {
+  init(data?: Partial<IncursionResult> & { newCampaign?: boolean }): void {
+    this.pendingNewCampaign = data?.newCampaign === true;
     if (
       data &&
       typeof data.districtId === 'string' &&
@@ -434,11 +439,28 @@ export class StrategyScene extends Phaser.Scene {
 
     // Copia intacta para poder reiniciar la campaña.
     this.initialDistricts = INITIAL_DISTRICTS;
+    const startNewCampaign = this.pendingNewCampaign;
+    this.pendingNewCampaign = false;
+    const savedCampaign = startNewCampaign ? null : this.loadSavedCampaign();
+
+    if (startNewCampaign) {
+      this.resetDistrictsToInitial();
+      this.clearSavedCampaign();
+      this.registry.remove(CREDITS_REGISTRY_KEY);
+      this.registry.remove(LOOT_REGISTRY_KEY);
+      this.registry.remove(LOOT_TRANSFERRED_REGISTRY_KEY);
+      this.registry.remove(SQUAD_SNAPSHOT_KEY);
+    } else if (savedCampaign) {
+      this.applySavedCampaign(savedCampaign);
+    }
+
     const savedCredits = this.registry.get(CREDITS_REGISTRY_KEY) as unknown;
     this.campaignCredits =
-      typeof savedCredits === 'number' && Number.isFinite(savedCredits)
-        ? Math.max(0, Math.floor(savedCredits))
-        : this.mapData.meta.startingCredits;
+      savedCampaign !== null
+        ? savedCampaign.credits
+        : typeof savedCredits === 'number' && Number.isFinite(savedCredits)
+          ? Math.max(0, Math.floor(savedCredits))
+          : this.mapData.meta.startingCredits;
     const transferredLoot = this.registry.get(LOOT_TRANSFERRED_REGISTRY_KEY) as unknown;
     this.transferredLootCredits =
       typeof transferredLoot === 'number' && Number.isFinite(transferredLoot)
@@ -472,10 +494,16 @@ export class StrategyScene extends Phaser.Scene {
       this.selectDistrict(initial.id);
     }
 
-    this.reinforcementPoints = REINFORCEMENT_POINTS_PER_TURN;
+    this.reinforcementPoints =
+      savedCampaign?.reinforcementPoints ?? REINFORCEMENT_POINTS_PER_TURN;
     this.updatePointsDisplay();
     this.applyIncursionResult();
+    this.saveCampaignProgress(true);
     void this.syncWorldState();
+  }
+
+  update(): void {
+    this.saveCampaignProgress();
   }
 
   // ---------------------------------------------------------------------
@@ -1458,6 +1486,137 @@ export class StrategyScene extends Phaser.Scene {
     this.creditsText?.setText(this.campaignCredits.toLocaleString('es-ES'));
   }
 
+  /** Lee y valida el progreso persistido en el navegador. */
+  private loadSavedCampaign(): CampaignSave | null {
+    try {
+      const raw = window.localStorage.getItem(CAMPAIGN_SAVE_KEY);
+      if (!raw) {
+        return null;
+      }
+      const parsed = JSON.parse(raw) as Partial<CampaignSave>;
+      if (
+        parsed.version !== 1 ||
+        typeof parsed.credits !== 'number' ||
+        !Number.isFinite(parsed.credits) ||
+        !Array.isArray(parsed.districts)
+      ) {
+        return null;
+      }
+      return {
+        version: 1,
+        credits: Math.max(0, Math.floor(parsed.credits)),
+        reinforcementPoints: Phaser.Math.Clamp(
+          Math.round(
+            typeof parsed.reinforcementPoints === 'number'
+              ? parsed.reinforcementPoints
+              : REINFORCEMENT_POINTS_PER_TURN,
+          ),
+          0,
+          REINFORCEMENT_POINTS_PER_TURN,
+        ),
+        districts: parsed.districts.filter(
+          (district) =>
+            typeof district?.id === 'string' &&
+            typeof district?.owner === 'string' &&
+            typeof district?.garrison === 'number' &&
+            Number.isFinite(district.garrison) &&
+            typeof district?.fortificationLevel === 'number' &&
+            Number.isFinite(district.fortificationLevel),
+        ),
+        savedAt:
+          typeof parsed.savedAt === 'number' && Number.isFinite(parsed.savedAt)
+            ? parsed.savedAt
+            : 0,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /** Aplica propietario, guarnición y fortaleza de una partida guardada. */
+  private applySavedCampaign(save: CampaignSave): void {
+    for (const savedDistrict of save.districts) {
+      const district = this.districtsById.get(savedDistrict.id);
+      if (!district || !this.factionsById.has(savedDistrict.owner)) {
+        continue;
+      }
+      district.owner = savedDistrict.owner;
+      district.garrison = Math.max(0, Math.round(savedDistrict.garrison));
+      district.fortificationLevel = Phaser.Math.Clamp(
+        Math.round(savedDistrict.fortificationLevel),
+        1,
+        3,
+      );
+    }
+  }
+
+  /** Restaura los valores iniciales del JSON en los distritos cargados. */
+  private resetDistrictsToInitial(): void {
+    const initialById = new Map(
+      this.initialDistricts.map((district) => [district.id, district]),
+    );
+    for (const district of this.mapData.districts) {
+      const source = initialById.get(district.id);
+      if (!source) {
+        continue;
+      }
+      district.owner = source.owner;
+      district.garrison = source.garrison;
+      district.fortificationLevel = source.fortificationLevel;
+    }
+  }
+
+  private campaignSignature(): string {
+    return JSON.stringify({
+      credits: Math.max(0, Math.floor(this.campaignCredits)),
+      reinforcementPoints: this.reinforcementPoints,
+      districts: this.mapData.districts.map((district) => ({
+        id: district.id,
+        owner: district.owner,
+        garrison: district.garrison,
+        fortificationLevel: district.fortificationLevel,
+      })),
+    });
+  }
+
+  /** Guarda el progreso solo cuando el estado estratégico cambia. */
+  private saveCampaignProgress(force = false): void {
+    if (!this.mapData?.districts?.length) {
+      return;
+    }
+    const signature = this.campaignSignature();
+    if (!force && signature === this.lastCampaignSignature) {
+      return;
+    }
+    this.lastCampaignSignature = signature;
+    const save: CampaignSave = {
+      version: 1,
+      credits: Math.max(0, Math.floor(this.campaignCredits)),
+      reinforcementPoints: this.reinforcementPoints,
+      districts: this.mapData.districts.map((district) => ({
+        id: district.id,
+        owner: district.owner,
+        garrison: district.garrison,
+        fortificationLevel: district.fortificationLevel,
+      })),
+      savedAt: Date.now(),
+    };
+    try {
+      window.localStorage.setItem(CAMPAIGN_SAVE_KEY, JSON.stringify(save));
+    } catch {
+      // Sin almacenamiento disponible, la campaña sigue en memoria.
+    }
+  }
+
+  private clearSavedCampaign(): void {
+    this.lastCampaignSignature = '';
+    try {
+      window.localStorage.removeItem(CAMPAIGN_SAVE_KEY);
+    } catch {
+      // Sin almacenamiento disponible no hay nada que limpiar.
+    }
+  }
+
   /**
    * Incursión estratégica automática en el mapa: no abre StreetActionScene.
    * Consume 1 punto de acción, despliega tropas desde el distrito propio
@@ -1737,6 +1896,8 @@ export class StrategyScene extends Phaser.Scene {
 
     // El escuadrón vuelve a nacer con HP, escudo y munición completos.
     this.registry.remove(SQUAD_SNAPSHOT_KEY);
+    this.clearSavedCampaign();
+    this.lastCampaignSignature = this.campaignSignature();
 
     const initial =
       this.mapData.districts.find((district) =>

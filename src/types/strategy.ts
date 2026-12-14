@@ -95,6 +95,23 @@ export interface IncursionResult {
 /** Clave del registro de Phaser con la instantánea del escuadrón. */
 export const SQUAD_SNAPSHOT_KEY = 'ndc-squad-snapshot';
 
+/** Clave de localStorage con el progreso completo de la campaña. */
+export const CAMPAIGN_SAVE_KEY = 'ndc-campaign-save-v1';
+
+/** Estado mínimo persistente de la campaña entre sesiones. */
+export interface CampaignSave {
+  version: 1;
+  credits: number;
+  reinforcementPoints: number;
+  districts: Array<{
+    id: string;
+    owner: string;
+    garrison: number;
+    fortificationLevel: number;
+  }>;
+  savedAt: number;
+}
+
 /** Instantánea del escuadrón que sobrevive entre incursiones. */
 export interface SquadSnapshot {
   runners: Array<{ hp: number; shield: number }>;
