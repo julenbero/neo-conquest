@@ -1709,6 +1709,15 @@ export class StreetActionScene extends Phaser.Scene {
     return this.textures.exists('action_props');
   }
 
+  /** Frames planos sobre el suelo: alcantarillas, farola e hidrante caídos. */
+  private static readonly GROUND_PROP_FRAMES = new Set([
+    5, 11, 12, 13, 14, 15, 16, 17, 22,
+  ]);
+
+  private actionPropDepth(y: number, frame: number): number {
+    return StreetActionScene.GROUND_PROP_FRAMES.has(frame) ? 1 : y;
+  }
+
   /** Crea un sprite de utilería (rejilla nueva o respaldo procedural). */
   private addActionPropSprite(
     x: number,
@@ -1726,12 +1735,12 @@ export class StreetActionScene extends Phaser.Scene {
       sprite.setDisplaySize(displayHeight * (448 / 378), displayHeight);
       sprite.refreshBody();
       sprite.setRotation(rotation);
-      sprite.setDepth(y);
+      sprite.setDepth(this.actionPropDepth(y, frame));
       return sprite;
     }
     const sprite = this.add.image(x, y, fallbackKey);
     sprite.setOrigin(0.5, 0.9);
-    sprite.setDepth(y);
+    sprite.setDepth(this.actionPropDepth(y, frame));
     return sprite;
   }
 
@@ -2114,6 +2123,7 @@ export class StreetActionScene extends Phaser.Scene {
         if (this.hasActionPropsSheet()) {
           prop.sprite.setFrame(5);
         }
+        prop.sprite.setDepth(this.actionPropDepth(prop.sprite.y, 5));
         this.disableActionPropBody(prop);
         prop.cone?.setVisible(false);
         prop.glow?.setVisible(false);
@@ -2134,6 +2144,7 @@ export class StreetActionScene extends Phaser.Scene {
         prop.sprite.setTint(0x64748b);
         prop.sprite.setAlpha(0.55);
         prop.sprite.setScale(prop.sprite.scaleX, prop.sprite.scaleY * 0.55);
+        prop.sprite.setDepth(1);
         this.disableActionPropBody(prop);
       }
       return;
@@ -2155,6 +2166,9 @@ export class StreetActionScene extends Phaser.Scene {
     }
     if (this.hasActionPropsSheet()) {
       prop.sprite.setFrame(broken ? 11 : 10);
+    }
+    if (broken) {
+      prop.sprite.setDepth(this.actionPropDepth(prop.sprite.y, 11));
     }
     if (prop.water) {
       prop.water.emitting = true;
