@@ -371,6 +371,7 @@ export class StreetActionScene extends Phaser.Scene {
   private activeRunnerBeamStartedAt = 0;
   private activeRunnerBaseScaleX = 0;
   private activeRunnerBaseScaleY = 0;
+  private activeRunnerTubeSuppressed = false;
   private sceneTitleText!: Phaser.GameObjects.Text;
   private sceneSubtitleText!: Phaser.GameObjects.Text;
   private buildingTexturePool: string[] = [];
@@ -748,8 +749,17 @@ export class StreetActionScene extends Phaser.Scene {
     this.startActiveRunnerBeam();
   }
 
-  /** (Re)dispara la teletransportación sobre el runner activo actual. */
+  /** Dispara teletransportación + tubo (solo al entrar al distrito). */
   private startActiveRunnerBeam(): void {
+    this.beginActiveRunnerEffect(true);
+  }
+
+  /** Dispara solo la materialización, sin mostrar el tubo al cambiar de runner. */
+  private startActiveRunnerTeleport(): void {
+    this.beginActiveRunnerEffect(false);
+  }
+
+  private beginActiveRunnerEffect(showTube: boolean): void {
     if (!this.activeRunnerBeam) {
       this.activeRunnerBeam = this.add.graphics().setDepth(6000);
     }
@@ -759,8 +769,9 @@ export class StreetActionScene extends Phaser.Scene {
       this.activeRunnerBaseScaleX = this.player.scaleX;
       this.activeRunnerBaseScaleY = this.player.scaleY;
     }
+    this.activeRunnerTubeSuppressed = !showTube;
     this.activeRunnerBeamStartedAt = this.time.now;
-    this.activeRunnerBeam.setVisible(true);
+    this.activeRunnerBeam.setVisible(showTube);
     this.updateActiveRunnerBeam(this.time.now);
   }
 
@@ -810,6 +821,12 @@ export class StreetActionScene extends Phaser.Scene {
         this.player.setScale(this.activeRunnerBaseScaleX, this.activeRunnerBaseScaleY);
         this.player.setAlpha(1);
       }
+    }
+
+    if (this.activeRunnerTubeSuppressed) {
+      beam.clear();
+      beam.setVisible(false);
+      return;
     }
 
     const pulse = 0.92 + Math.sin(time / 150) * 0.08;
@@ -929,6 +946,7 @@ export class StreetActionScene extends Phaser.Scene {
     if (this.player.activateNextAliveRunner()) {
       this.weaponSystem.equipWeapon(this.player.activeProfile.weaponId);
       this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
+      this.startActiveRunnerTeleport();
     }
   }
 
@@ -1110,6 +1128,7 @@ export class StreetActionScene extends Phaser.Scene {
     }
 
     this.weaponSystem.equipWeapon(this.player.activeProfile.weaponId);
+    this.startActiveRunnerTeleport();
   }
 
   /** Teclas Space y Q para activar la habilidad del runner activo. */
