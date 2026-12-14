@@ -1,3 +1,5 @@
+import Phaser from 'phaser';
+
 export type SoundEffectName =
   | 'uiHover'
   | 'uiClick'
@@ -65,6 +67,14 @@ export class SoundEffectSystem {
   private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
   private readonly lastPlayedAt = new Map<SoundEffectName, number>();
+  private warAmbienceBus: GainNode | null = null;
+  private warAmbienceDroneGain: GainNode | null = null;
+  private warAmbienceWindGain: GainNode | null = null;
+  private warAmbienceNodes: Array<OscillatorNode | AudioBufferSourceNode> = [];
+  private warAmbienceTimers: number[] = [];
+  private warAmbienceIntensity = 0.45;
+  private lastAmbienceIntensityAt = 0;
+  private warAmbienceStarted = false;
 
   constructor() {
     this.muted = this.readMutedPreference();
@@ -241,6 +251,240 @@ export class SoundEffectSystem {
         this.noise({ duration: 0.2, volume: 0.08 * volumeScale, filterFrequency: 500, filterEndFrequency: 120 });
         break;
     }
+  }
+
+  get isWarAmbiencePlaying(): boolean {
+    return this.warAmbienceStarted;
+  }
+
+  /**
+   * Ambiente bélico continuo para los distritos: drone grave, viento,
+   * pulsos subterráneos, artillería lejana y chasquidos de radio.
+   * Se mantiene a bajo volumen para no cubrir los efectos de combate.
+   */
+  startWarAmbience(intensity = 0.45): void {
+    if (this.warAmbienceStarted) {
+      this.setWarAmbienceIntensity(intensity, true);
+      return;
+    }
+    const context = this.ensureContext();
+    if (!context || !this.masterGain || !this.noiseBuffer) {
+      return;
+    }
+    if (context.state === 'suspended') {
+      void context.resume().catch(() => undefined);
+    }
+
+    this.warAmbienceStarted = true;
+    this.warAmbienceIntensity = Phaser.Math.Clamp(intensity, 0, 1);
+    const nodes: Array<OscillatorNode | AudioBufferSourceNode> = [];
+
+    const bus = context.createGain();
+    bus.gain.setValueAtTime(0, context.currentTime);
+    bus.connect(this.masterGain);
+    this.warAmbienceBus = bus;
+
+    // Drone grave ligeramente desafinado, con LFO lento de amplitud.
+    const droneFilter = context.createBiquadFilter();
+    droneFilter.type = 'lowpass';
+    droneFilter.frequency.value = 180;
+    droneFilter.Q.value = 0.7;
+    const droneGain = context.createGain();
+    droneGain.gain.value = 0.055;
+    droneFilter.connect(droneGain).connect(bus);
+    this.warAmbienceDroneGain = droneGain;
+
+    const addDroneOscillator = (
+      frequency: number,
+      type: OscillatorType,
+      volume: number,
+    ): void => {
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = type;
+      oscillator.frequency.value = frequency;
+      gain.gain.value = volume;
+      oscillator.connect(gain).connect(droneFilter);
+      oscillator.start();
+      nodes.push(oscillator);
+    };
+    addDroneOscillator(55, 'sine', 0.55);
+    addDroneOscillator(55.7, 'sine', 0.38);
+    addDroneOscillator(82.4, 'triangle', 0.24);
+    addDroneOscillator(27.5, 'sawtooth', 0.1);
+
+    const droneLfo = context.createOscillator();
+    const droneLfoGain = context.createGain();
+    droneLfo.frequency.value = 0.07;
+    droneLfoGain.gain.value = 0.018;
+    droneLfo.connect(droneLfoGain).connect(droneGain.gain);
+    droneLfo.start();
+    nodes.push(droneLfo);
+
+    // Viento/noise filtrado con barrido lento.
+    const windSource = context.createBufferSource();
+    windSource.buffer = this.noiseBuffer;
+    windSource.loop = true;
+    const windFilter = context.createBiquadFilter();
+    windFilter.type = 'bandpass';
+    windFilter.frequency.value = 420;
+    windFilter.Q.value = 0.65;
+    const windGain = context.createGain();
+    windGain.gain.value = 0.018;
+    windSource.connect(windFilter).connect(windGain).connect(bus);
+    windSource.start();
+    nodes.push(windSource);
+    this.warAmbienceWindGain = windGain;
+
+    const windLfo = context.createOscillator();
+    const windLfoGain = context.createGain();
+    windLfo.frequency.value = 0.043;
+    windLfoGain.gain.value = 150;
+    windLfo.connect(windLfoGain).connect(windFilter.frequency);
+    windLfo.start();
+    nodes.push(windLfo);
+
+    this.warAmbienceNodes = nodes;
+    this.applyWarAmbienceIntensity(true);
+    this.scheduleAmbiencePulse();
+    this.scheduleDistantArtillery();
+  }
+
+  setWarAmbienceIntensity(intensity: number, force = false): void {
+    const next = Phaser.Math.Clamp(intensity, 0, 1);
+    const now = performance.now();
+    if (
+      !force &&
+      Math.abs(next - this.warAmbienceIntensity) < 0.025 &&
+      now - this.lastAmbienceIntensityAt < 350
+    ) {
+      return;
+    }
+    this.warAmbienceIntensity = next;
+    this.lastAmbienceIntensityAt = now;
+    this.applyWarAmbienceIntensity(force);
+  }
+
+  stopWarAmbience(): void {
+    if (!this.warAmbienceStarted) {
+      return;
+    }
+    this.warAmbienceStarted = false;
+    for (const timer of this.warAmbienceTimers) {
+      window.clearTimeout(timer);
+    }
+    this.warAmbienceTimers = [];
+
+    const context = this.context;
+    const bus = this.warAmbienceBus;
+    const nodes = this.warAmbienceNodes;
+    this.warAmbienceBus = null;
+    this.warAmbienceDroneGain = null;
+    this.warAmbienceWindGain = null;
+    this.warAmbienceNodes = [];
+
+    if (context && bus) {
+      bus.gain.setTargetAtTime(0, context.currentTime, 0.12);
+      window.setTimeout(() => {
+        for (const node of nodes) {
+          try {
+            node.stop();
+          } catch {
+            // El nodo ya estaba detenido.
+          }
+          node.disconnect();
+        }
+        bus.disconnect();
+      }, 500);
+    }
+  }
+
+  private applyWarAmbienceIntensity(force = false): void {
+    if (!this.context || !this.warAmbienceBus) {
+      return;
+    }
+    const now = this.context.currentTime;
+    const intensity = this.warAmbienceIntensity;
+    const timeConstant = force ? 0.05 : 0.45;
+    this.warAmbienceBus.gain.setTargetAtTime(0.34 + intensity * 0.42, now, timeConstant);
+    this.warAmbienceDroneGain?.gain.setTargetAtTime(
+      0.038 + intensity * 0.038,
+      now,
+      timeConstant,
+    );
+    this.warAmbienceWindGain?.gain.setTargetAtTime(
+      0.011 + intensity * 0.017,
+      now,
+      timeConstant,
+    );
+  }
+
+  private scheduleAmbiencePulse(): void {
+    if (!this.warAmbienceStarted) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (!this.warAmbienceStarted) {
+        return;
+      }
+      this.tone({
+        frequency: 68,
+        endFrequency: 38,
+        duration: 0.17,
+        type: 'sine',
+        volume: 0.035 + this.warAmbienceIntensity * 0.045,
+      });
+      this.scheduleAmbiencePulse();
+    }, 1650 + Math.random() * 650);
+    this.warAmbienceTimers.push(timer);
+  }
+
+  private scheduleDistantArtillery(): void {
+    if (!this.warAmbienceStarted) {
+      return;
+    }
+    const baseDelay = 5200 + Math.random() * 6500;
+    const delay = Math.max(
+      2600,
+      baseDelay - this.warAmbienceIntensity * 1600,
+    );
+    const timer = window.setTimeout(() => {
+      if (!this.warAmbienceStarted) {
+        return;
+      }
+      const intensity = this.warAmbienceIntensity;
+      this.noise({
+        duration: 0.68,
+        volume: 0.055 + intensity * 0.085,
+        filterFrequency: 240,
+        filterEndFrequency: 65,
+      });
+      this.noise({
+        duration: 0.45,
+        volume: 0.025 + intensity * 0.035,
+        filterFrequency: 420,
+        filterEndFrequency: 110,
+        delay: 0.24,
+      });
+      this.tone({
+        frequency: 96,
+        endFrequency: 30,
+        duration: 0.52,
+        type: 'sine',
+        volume: 0.04 + intensity * 0.05,
+      });
+      if (Math.random() < 0.22) {
+        this.tone({
+          frequency: 1240,
+          duration: 0.045,
+          type: 'square',
+          volume: 0.012,
+          delay: 0.12,
+        });
+      }
+      this.scheduleDistantArtillery();
+    }, delay);
+    this.warAmbienceTimers.push(timer);
   }
 
   private readMutedPreference(): boolean {

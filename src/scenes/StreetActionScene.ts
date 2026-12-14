@@ -493,6 +493,7 @@ export class StreetActionScene extends Phaser.Scene {
     this.handleResize(this.scale.gameSize);
 
     this.createActiveRunnerBeam();
+    soundEffects.startWarAmbience();
 
     const handleDamage = (event: CombatDamageEvent): void => {
       soundEffects.play('hit', event.crit ? 1.25 : 1);
@@ -522,6 +523,7 @@ export class StreetActionScene extends Phaser.Scene {
       this.events.off(PLAYER_FIRED_EVENT, handlePlayerFired);
       this.events.off(Phaser.Scenes.Events.POST_UPDATE, syncDepths);
       this.scale.off(Phaser.Scale.Events.RESIZE, this.handleResize);
+      soundEffects.stopWarAmbience();
       this.saveSquadSnapshot();
       this.activeRunnerBeam?.destroy();
       this.activeRunnerBeam = null;
@@ -553,6 +555,7 @@ export class StreetActionScene extends Phaser.Scene {
     this.updateActiveRunnerBeam(_time);
     this.updateBuildingFireEffects(_time);
     this.updateHud();
+    this.updateWarAmbienceIntensity();
     this.checkIncursionResolution();
     this.updateMovementDebug();
   }
@@ -713,6 +716,29 @@ export class StreetActionScene extends Phaser.Scene {
         index % 5 === 0 ? 13 : 8,
       );
     }
+  }
+
+  /** Ajusta la tensión del ambiente bélico según el combate activo. */
+  private updateWarAmbienceIntensity(): void {
+    if (this.resolutionPending) {
+      soundEffects.setWarAmbienceIntensity(0.18);
+      return;
+    }
+    const remaining = Phaser.Math.Clamp(this.enemyAiSystem.remaining, 0, 10);
+    const activeState = this.player.activeState;
+    const activeProfile = this.player.activeProfile;
+    const hpFraction =
+      activeProfile.maxHp > 0
+        ? Phaser.Math.Clamp(activeState.hp / activeProfile.maxHp, 0, 1)
+        : 1;
+    let intensity = 0.34 + (remaining / 10) * 0.44;
+    if (this.vehicleSystem.isDriving) {
+      intensity += 0.07;
+    }
+    if (hpFraction < 0.35) {
+      intensity += 0.12;
+    }
+    soundEffects.setWarAmbienceIntensity(intensity);
   }
 
   /** Muestra en pantalla qué teclas de movimiento se están pulsando. */
