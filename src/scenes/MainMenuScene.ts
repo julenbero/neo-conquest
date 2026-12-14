@@ -7,11 +7,6 @@ import {
 
 const DESIGN_WIDTH = 1280;
 const DESIGN_HEIGHT = 720;
-const BACKGROUND_SIZE = 3200;
-const BACKGROUND_LEFT = DESIGN_WIDTH / 2 - BACKGROUND_SIZE / 2;
-const BACKGROUND_RIGHT = DESIGN_WIDTH / 2 + BACKGROUND_SIZE / 2;
-const BACKGROUND_TOP = DESIGN_HEIGHT / 2 - BACKGROUND_SIZE / 2;
-const BACKGROUND_BOTTOM = DESIGN_HEIGHT / 2 + BACKGROUND_SIZE / 2;
 const FONT_FAMILY = 'monospace';
 const FONT_SANS = "Arial, 'Segoe UI', sans-serif";
 const FONT_TITLE = "'Arial Black', Arial, sans-serif";
@@ -111,6 +106,8 @@ export class MainMenuScene extends Phaser.Scene {
   private hudTopRightText: Phaser.GameObjects.Text | null = null;
   private hudBottomRightText: Phaser.GameObjects.Text | null = null;
   private lastViewportKey = '';
+  private menuBackground: Phaser.GameObjects.Image | null = null;
+  private backgroundOverlay: Phaser.GameObjects.Graphics | null = null;
   private keyUp!: Phaser.Input.Keyboard.Key;
   private keyDown!: Phaser.Input.Keyboard.Key;
   private keyW!: Phaser.Input.Keyboard.Key;
@@ -122,8 +119,49 @@ export class MainMenuScene extends Phaser.Scene {
     this.applyResponsiveCamera(gameSize.width, gameSize.height);
   };
 
+  /** Ajusta la ilustración del menú como fondo cover del viewport visible. */
+  private readonly resizeBackground = (): void => {
+    const background = this.menuBackground;
+    if (!background) {
+      return;
+    }
+    const camera = this.cameras.main;
+    const view = camera.worldView;
+    const hasView = view.width > 0 && view.height > 0;
+    const viewWidth = hasView
+      ? view.width
+      : camera.width / Math.max(camera.zoom, 0.001);
+    const viewHeight = hasView
+      ? view.height
+      : camera.height / Math.max(camera.zoom, 0.001);
+    const centerX = hasView ? view.x + viewWidth / 2 : DESIGN_WIDTH / 2;
+    const centerY = hasView ? view.y + viewHeight / 2 : DESIGN_HEIGHT / 2;
+    const coverScale = Math.max(
+      viewWidth / background.width,
+      viewHeight / background.height,
+    );
+
+    background.setPosition(centerX, centerY);
+    background.setScale(coverScale);
+
+    if (this.backgroundOverlay) {
+      this.backgroundOverlay.clear();
+      this.backgroundOverlay.fillStyle(0x000000, 0.4);
+      this.backgroundOverlay.fillRect(
+        centerX - viewWidth / 2,
+        centerY - viewHeight / 2,
+        viewWidth,
+        viewHeight,
+      );
+    }
+  };
+
   constructor() {
     super({ key: 'MainMenuScene' });
+  }
+
+  preload(): void {
+    this.load.image('menu_bg_city', 'assets/images/menu_bg_city.png');
   }
 
   create(): void {
@@ -141,14 +179,18 @@ export class MainMenuScene extends Phaser.Scene {
     this.hudTopRightText = null;
     this.hudBottomRightText = null;
     this.lastViewportKey = '';
+    this.menuBackground = null;
+    this.backgroundOverlay = null;
     this.audioMuted = this.loadAudioMuted();
     this.sound.setMute(this.audioMuted);
     this.registry.set(AUDIO_MUTED_KEY, this.audioMuted);
 
     this.scale.on(Phaser.Scale.Events.RESIZE, this.handleResize);
+    this.scale.on(Phaser.Scale.Events.RESIZE, this.resizeBackground);
     this.applyResponsiveCamera(this.scale.width, this.scale.height);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off(Phaser.Scale.Events.RESIZE, this.handleResize);
+      this.scale.off(Phaser.Scale.Events.RESIZE, this.resizeBackground);
     });
 
     this.drawBackground();
@@ -240,6 +282,7 @@ export class MainMenuScene extends Phaser.Scene {
     const key = `${view.x}|${view.y}|${view.width}|${view.height}`;
     if (key !== this.lastViewportKey) {
       this.drawViewportFrame();
+      this.resizeBackground();
     }
   }
 
@@ -307,383 +350,16 @@ export class MainMenuScene extends Phaser.Scene {
     this.audioButton?.container.setPosition(view.x + 86, view.y + view.height - 38);
   }
 
+  /** Fondo ilustrado a pantalla completa con overlay de legibilidad. */
   private drawBackground(): void {
-    const background = this.add.graphics().setDepth(0);
-    background.fillGradientStyle(0x020617, 0x020617, 0x0a2436, 0x0a2436, 1, 1, 1, 1);
-    background.fillRect(
-      BACKGROUND_LEFT,
-      BACKGROUND_TOP,
-      BACKGROUND_SIZE,
-      BACKGROUND_SIZE,
-    );
+    const bg = this.add
+      .image(DESIGN_WIDTH / 2, DESIGN_HEIGHT / 2, 'menu_bg_city')
+      .setOrigin(0.5, 0.5)
+      .setDepth(-100);
+    this.menuBackground = bg;
 
-    // Halos simétricos y nubes nocturnas tenues alrededor del centro.
-    background.fillStyle(0x0e7490, 0.07);
-    background.fillCircle(DESIGN_WIDTH / 2, 245, 330);
-    background.fillStyle(0xff2bd6, 0.03);
-    background.fillCircle(250, 150, 215);
-    background.fillCircle(DESIGN_WIDTH - 250, 150, 215);
-    background.fillStyle(0x7dd3fc, 0.018);
-    background.fillEllipse(330, 120, 620, 92);
-    background.fillEllipse(DESIGN_WIDTH - 330, 120, 620, 92);
-    background.fillEllipse(180, 255, 430, 70);
-    background.fillEllipse(DESIGN_WIDTH - 180, 255, 430, 70);
-
-    background.lineStyle(1, 0x22d3ee, 0.025);
-    for (let x = BACKGROUND_LEFT; x <= BACKGROUND_RIGHT; x += 32) {
-      background.lineBetween(x, BACKGROUND_TOP, x, BACKGROUND_BOTTOM);
-    }
-    for (let y = BACKGROUND_TOP; y <= BACKGROUND_BOTTOM; y += 32) {
-      background.lineBetween(BACKGROUND_LEFT, y, BACKGROUND_RIGHT, y);
-    }
-    background.lineStyle(1, 0x22d3ee, 0.045);
-    for (let x = BACKGROUND_LEFT; x <= BACKGROUND_RIGHT; x += 160) {
-      background.lineBetween(x, BACKGROUND_TOP, x, BACKGROUND_BOTTOM);
-    }
-    for (let y = BACKGROUND_TOP; y <= BACKGROUND_BOTTOM; y += 160) {
-      background.lineBetween(BACKGROUND_LEFT, y, BACKGROUND_RIGHT, y);
-    }
-
-    const antennaTips: Array<{ x: number; y: number; color: number }> = [];
-
-    // Capa lejana: edificios difusos y ventanas tenues.
-    let farX = BACKGROUND_LEFT - 20;
-    let farIndex = 0;
-    while (farX < BACKGROUND_RIGHT + 20) {
-      const farWidth = 92 + ((farIndex * 53) % 72);
-      const farCenterX = farX + farWidth / 2;
-      const farEdgeBoost =
-        Math.pow(Math.abs(farCenterX - DESIGN_WIDTH / 2) / (DESIGN_WIDTH / 2), 2) *
-        150;
-      const farHeight = 118 + ((farIndex * 61) % 176) + farEdgeBoost;
-      const farTop = 622 - farHeight;
-      background.fillStyle(0x0a1728, 0.48);
-      background.fillRect(farX, farTop, farWidth, farHeight);
-      background.lineStyle(1, 0x164e63, 0.2);
-      background.strokeRect(farX, farTop, farWidth, farHeight);
-
-      if (farIndex % 3 === 1) {
-        const antennaX = farX + farWidth / 2;
-        background.lineStyle(1, 0x155e75, 0.55);
-        background.lineBetween(antennaX, farTop, antennaX, farTop - 26);
-        background.lineBetween(antennaX - 7, farTop - 20, antennaX + 7, farTop - 20);
-        antennaTips.push({
-          x: antennaX,
-          y: farTop - 28,
-          color: farIndex % 6 === 1 ? 0xff3355 : 0x22d3ee,
-        });
-      }
-
-      for (let wy = farTop + 24; wy < 610; wy += 24) {
-        for (let wx = farX + 12; wx < farX + farWidth - 12; wx += 22) {
-          if (Math.abs(wx * 13 + wy * 7 + farIndex * 17) % 9 < 2) {
-            background.fillStyle(
-              wx % 44 === 12 ? 0x67e8f9 : 0xfacc15,
-              0.1,
-            );
-            background.fillRect(wx, wy, 4, 6);
-          }
-        }
-      }
-      farX += farWidth + 16;
-      farIndex += 1;
-    }
-
-    // Silueta urbana cercana determinista, extendida por ambos lados.
-    let buildingX = BACKGROUND_LEFT - 16;
-    const heights = [92, 148, 112, 184, 126, 160, 104, 196, 138, 118, 172, 98, 150, 128, 186, 112];
-    let index = 0;
-    while (buildingX < BACKGROUND_RIGHT + 16) {
-      const width = 68 + ((index * 37) % 52);
-      const centerX = buildingX + width / 2;
-      const edgeBoost =
-        Math.pow(Math.abs(centerX - DESIGN_WIDTH / 2) / (DESIGN_WIDTH / 2), 2) *
-        120;
-      const height = heights[index % heights.length]! + edgeBoost;
-      const top = 622 - height;
-      background.fillStyle(0x071120, 0.96);
-      background.fillRect(buildingX, top, width, height);
-      background.lineStyle(1, 0x164e63, 0.65);
-      background.strokeRect(buildingX, top, width, height);
-      background.fillStyle(index % 3 === 0 ? 0x22d3ee : 0xff2bd6, 0.55);
-      background.fillRect(buildingX + 10, top + 14, width - 20, 3);
-
-      if (index % 4 === 1) {
-        const antennaX = buildingX + width * 0.62;
-        background.lineStyle(1, 0x0e7490, 0.75);
-        background.lineBetween(antennaX, top, antennaX, top - 30);
-        background.lineBetween(antennaX - 8, top - 22, antennaX + 8, top - 22);
-        antennaTips.push({
-          x: antennaX,
-          y: top - 32,
-          color: index % 8 === 1 ? 0xff3355 : 0x22d3ee,
-        });
-      }
-
-      for (let wy = top + 30; wy < 610; wy += 18) {
-        for (let wx = buildingX + 10; wx < buildingX + width - 10; wx += 16) {
-          const hash = Math.abs(wx * 31 + wy * 17 + index * 13) % 11;
-          if (hash < 3) {
-            background.fillStyle(
-              hash === 0 ? 0x67e8f9 : hash === 1 ? 0xfacc15 : 0xff7ad9,
-              hash === 0 ? 0.3 : 0.18,
-            );
-            background.fillRect(wx, wy, 5, 7);
-          }
-        }
-      }
-      buildingX += width + 12;
-      index += 1;
-    }
-
-    // Torre faro principal a la izquierda, con bordes de neón convergentes.
-    const spireX = 185;
-    background.fillStyle(0x082033, 0.92);
-    background.fillPoints(
-      [
-        new Phaser.Math.Vector2(spireX - 34, 622),
-        new Phaser.Math.Vector2(spireX - 18, 360),
-        new Phaser.Math.Vector2(spireX, 248),
-        new Phaser.Math.Vector2(spireX + 18, 360),
-        new Phaser.Math.Vector2(spireX + 34, 622),
-      ],
-      true,
-    );
-    background.lineStyle(2, 0x22d3ee, 0.72);
-    background.lineBetween(spireX - 18, 360, spireX, 248);
-    background.lineBetween(spireX, 248, spireX + 18, 360);
-    background.lineBetween(spireX - 26, 500, spireX - 18, 360);
-    background.lineBetween(spireX + 26, 500, spireX + 18, 360);
-    background.lineBetween(spireX, 248, spireX, 150);
-    antennaTips.push({ x: spireX, y: 146, color: 0xff3355 });
-
-    // Azoteas en primer plano a lo largo de todo el ancho visible.
-    let foregroundX = BACKGROUND_LEFT - 20;
-    let foregroundIndex = 0;
-    while (foregroundX < BACKGROUND_RIGHT + 20) {
-      const foregroundWidth = 180 + ((foregroundIndex * 67) % 140);
-      const foregroundCenterX = foregroundX + foregroundWidth / 2;
-      const foregroundEdgeBoost =
-        Math.pow(
-          Math.abs(foregroundCenterX - DESIGN_WIDTH / 2) / (DESIGN_WIDTH / 2),
-          2,
-        ) *
-        90;
-      const foregroundHeight =
-        72 + ((foregroundIndex * 41) % 92) + foregroundEdgeBoost;
-      const foregroundTop = 760 - foregroundHeight;
-      background.fillStyle(0x020617, 0.96);
-      background.fillRect(foregroundX, foregroundTop, foregroundWidth, foregroundHeight);
-      background.lineStyle(1, 0x164e63, 0.28);
-      background.lineBetween(
-        foregroundX,
-        foregroundTop,
-        foregroundX + foregroundWidth,
-        foregroundTop,
-      );
-      background.fillStyle(0x0b1220, 0.9);
-      background.fillRect(
-        foregroundX + 18,
-        foregroundTop - 14,
-        Math.min(64, foregroundWidth * 0.3),
-        14,
-      );
-      for (let wy = foregroundTop + 22; wy < 752; wy += 24) {
-        for (let wx = foregroundX + 16; wx < foregroundX + foregroundWidth - 16; wx += 24) {
-          if (Math.abs(wx * 19 + wy * 11 + foregroundIndex * 23) % 8 < 2) {
-            background.fillStyle(0xf59e0b, 0.22);
-            background.fillRect(wx, wy, 6, 9);
-          }
-        }
-      }
-      foregroundX += foregroundWidth + 18;
-      foregroundIndex += 1;
-    }
-
-    // Torre de comunicaciones en primer plano, a la izquierda.
-    background.lineStyle(2, 0x0f3b4d, 0.95);
-    background.lineBetween(78, 720, 104, 356);
-    background.lineBetween(132, 720, 104, 356);
-    background.lineStyle(1, 0x155e75, 0.8);
-    for (let y = 690; y > 370; y -= 36) {
-      const halfWidth = 5 + (720 - y) * 0.055;
-      background.lineBetween(104 - halfWidth, y, 104 + halfWidth, y);
-      background.lineBetween(104 - halfWidth, y, 104 + halfWidth, y - 18);
-      background.lineBetween(104 + halfWidth, y, 104 - halfWidth, y - 18);
-    }
-    background.lineStyle(1.5, 0x22d3ee, 0.55);
-    background.strokeCircle(88, 468, 11);
-    background.strokeCircle(122, 520, 9);
-    background.lineBetween(104, 356, 104, 318);
-    antennaTips.push({ x: 104, y: 314, color: 0xff3355 });
-
-    background.lineStyle(2, 0x22d3ee, 0.5);
-    background.lineBetween(BACKGROUND_LEFT, 622, BACKGROUND_RIGHT, 622);
-    background.fillStyle(0x020617, 0.62);
-    background.fillRect(BACKGROUND_LEFT, 622, BACKGROUND_SIZE, BACKGROUND_BOTTOM - 622);
-
-    for (const tip of antennaTips) {
-      const beacon = this.add
-        .circle(tip.x, tip.y, 2.4, tip.color, 0.85)
-        .setDepth(3)
-        .setBlendMode(Phaser.BlendModes.ADD);
-      this.tweens.add({
-        targets: beacon,
-        alpha: 0.08,
-        duration: 700 + ((tip.x + 2000) % 700),
-        yoyo: true,
-        repeat: -1,
-      });
-    }
-
-    for (let index = 0; index < 26; index += 1) {
-      const star = this.add
-        .circle(
-          DESIGN_WIDTH / 2 +
-            (((index * 173) % BACKGROUND_SIZE) - BACKGROUND_SIZE / 2),
-          DESIGN_HEIGHT / 2 +
-            (((index * 97) % BACKGROUND_SIZE) - BACKGROUND_SIZE / 2) * 0.35,
-          index % 3 === 0 ? 2 : 1.2,
-          index % 4 === 0 ? 0xa8fff3 : 0x7dd3fc,
-          0.45,
-        )
-        .setDepth(1)
-        .setBlendMode(Phaser.BlendModes.ADD);
-      this.tweens.add({
-        targets: star,
-        alpha: 0.08,
-        duration: 1100 + (index % 5) * 180,
-        yoyo: true,
-        repeat: -1,
-      });
-      this.tweens.add({
-        targets: star,
-        x: star.x + ((index % 3) - 1) * 18,
-        y: star.y - 10,
-        duration: 2600 + (index % 4) * 450,
-        yoyo: true,
-        repeat: -1,
-        ease: 'Sine.easeInOut',
-      });
-    }
-
-    const scanline = this.add
-      .rectangle(DESIGN_WIDTH / 2, 70, BACKGROUND_SIZE, 2, 0x22d3ee, 0.09)
-      .setDepth(2)
-      .setBlendMode(Phaser.BlendModes.ADD);
-    this.tweens.add({
-      targets: scanline,
-      y: 665,
-      duration: 7000,
-      repeat: -1,
-    });
-
-    const rain = this.add.graphics().setDepth(2).setBlendMode(Phaser.BlendModes.ADD);
-    rain.lineStyle(1, 0xa5f3fc, 0.14);
-    for (let index = 0; index < 170; index += 1) {
-      const rainX =
-        BACKGROUND_LEFT + ((index * 173) % BACKGROUND_SIZE);
-      const rainY =
-        BACKGROUND_TOP + ((index * 97) % BACKGROUND_SIZE);
-      rain.lineBetween(rainX, rainY, rainX - 7, rainY + 24);
-    }
-    this.tweens.add({
-      targets: rain,
-      x: -14,
-      y: 36,
-      duration: 850,
-      repeat: -1,
-      ease: 'None',
-    });
-
-    this.createAerialPatrols();
-  }
-
-  /** Patrullas aéreas tenues que cruzan el cielo en sentidos opuestos. */
-  private createAerialPatrols(): void {
-    const first = this.createAerialPatrol();
-    first.setPosition(-600, 225).setScale(1, 1);
-    this.tweens.add({
-      targets: first,
-      x: 2380,
-      duration: 42000,
-      repeat: -1,
-      ease: 'None',
-    });
-    this.tweens.add({
-      targets: first,
-      y: 242,
-      duration: 2800,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.easeInOut',
-    });
-
-    const second = this.createAerialPatrol();
-    second.setPosition(2380, 128).setScale(-0.72, 0.72);
-    this.tweens.add({
-      targets: second,
-      x: -1100,
-      duration: 52000,
-      delay: 7000,
-      repeat: -1,
-      ease: 'None',
-    });
-    this.tweens.add({
-      targets: second,
-      y: 142,
-      duration: 3400,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.easeInOut',
-    });
-  }
-
-  private createAerialPatrol(): Phaser.GameObjects.Container {
-    const container = this.add.container(-1100, 150).setDepth(3);
-
-    const light = this.add.graphics().setBlendMode(Phaser.BlendModes.ADD);
-    light.fillStyle(0x67e8f9, 0.045);
-    light.fillTriangle(10, 10, 86, 210, 190, 210);
-    light.fillStyle(0xa5f3fc, 0.03);
-    light.fillTriangle(12, 10, 60, 180, 124, 180);
-
-    const body = this.add.graphics();
-    body.fillStyle(0x020617, 0.84);
-    body.fillEllipse(0, 0, 92, 26);
-    body.fillTriangle(-36, -2, -80, -9, -74, 8);
-    body.fillCircle(31, 1, 13);
-    body.lineStyle(1.5, 0x67e8f9, 0.42);
-    body.strokeEllipse(0, 0, 92, 26);
-    body.lineBetween(0, -8, 0, -15);
-    body.lineBetween(-30, 11, 36, 13);
-    body.lineBetween(-18, 13, -18, 20);
-    body.lineBetween(26, 13, 26, 20);
-    body.lineBetween(-26, 20, 36, 20);
-
-    const rotor = this.add.rectangle(0, -15, 98, 2, 0x67e8f9, 0.45);
-    const tailRotor = this.add.rectangle(-76, 0, 2, 18, 0xa5f3fc, 0.4);
-    const beacon = this.add
-      .circle(37, -8, 3, 0xff3355, 0.9)
-      .setBlendMode(Phaser.BlendModes.ADD);
-
-    container.add([light, body, rotor, tailRotor, beacon]);
-    this.tweens.add({
-      targets: rotor,
-      scaleX: 0.55,
-      duration: 180,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.easeInOut',
-    });
-    this.tweens.add({
-      targets: beacon,
-      alpha: 0.1,
-      duration: 520,
-      yoyo: true,
-      repeat: -1,
-    });
-    return container;
+    this.backgroundOverlay = this.add.graphics().setDepth(-99);
+    this.resizeBackground();
   }
 
   private createMainMenu(): void {
