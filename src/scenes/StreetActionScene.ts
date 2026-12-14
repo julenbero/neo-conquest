@@ -754,7 +754,7 @@ export class StreetActionScene extends Phaser.Scene {
     this.beginActiveRunnerEffect(true);
   }
 
-  /** Dispara solo la materialización, sin mostrar el tubo al cambiar de runner. */
+  /** Dispara materialización + teletransportación, sin tubo, al cambiar de runner. */
   private startActiveRunnerTeleport(): void {
     this.beginActiveRunnerEffect(false);
   }
@@ -824,8 +824,7 @@ export class StreetActionScene extends Phaser.Scene {
     }
 
     if (this.activeRunnerTubeSuppressed) {
-      beam.clear();
-      beam.setVisible(false);
+      this.drawSwitchTeleportEffect(beam, x, groundY, age, driving);
       return;
     }
 
@@ -892,6 +891,69 @@ export class StreetActionScene extends Phaser.Scene {
     beam.fillEllipse(x, groundY, tubeHalfWidth * 2.2 * ringPulse, 18 * ringPulse);
     beam.lineStyle(2, 0x38f8e8, 0.75 * intensity);
     beam.strokeEllipse(x, groundY, tubeHalfWidth * 2.2 * ringPulse, 18 * ringPulse);
+  }
+
+  /** Teletransportación visible al cambiar de runner: destello, ondas y chispas. */
+  private drawSwitchTeleportEffect(
+    beam: Phaser.GameObjects.Graphics,
+    x: number,
+    groundY: number,
+    age: number,
+    driving: boolean,
+  ): void {
+    beam.clear();
+    if (driving || age >= 1050) {
+      beam.setVisible(false);
+      return;
+    }
+    beam.setVisible(true);
+
+    // Destello inicial bajo los pies del runner materializado.
+    if (age < 280) {
+      const flash = 1 - age / 280;
+      beam.fillStyle(0xa8fff3, 0.34 * flash);
+      beam.fillEllipse(x, groundY, 92, 26);
+      beam.fillStyle(0xffffff, 0.18 * flash);
+      beam.fillEllipse(x, groundY, 48, 14);
+    }
+
+    // Ondas expansivas escalonadas de la teletransportación.
+    for (let index = 0; index < 3; index += 1) {
+      const wave = Phaser.Math.Clamp((age - index * 130) / 720, 0, 1);
+      if (wave <= 0 || wave >= 1) {
+        continue;
+      }
+      beam.lineStyle(2.5, index === 1 ? 0x38f8e8 : 0xa8fff3, (1 - wave) * 0.9);
+      beam.strokeEllipse(x, groundY, 34 + wave * 142, 12 + wave * 50);
+    }
+
+    // Chispas deterministas que suben alrededor del personaje.
+    for (let index = 0; index < 26; index += 1) {
+      const delay = (index % 7) * 55;
+      const progress = Phaser.Math.Clamp((age - delay) / 680, 0, 1);
+      if (progress <= 0 || progress >= 1) {
+        continue;
+      }
+      const angle = index * 2.399963;
+      const startRadius = 8 + (index % 5) * 4;
+      const radius = Phaser.Math.Linear(
+        startRadius,
+        startRadius + 20 + (index % 4) * 7,
+        progress,
+      );
+      const sparkX = x + Math.cos(angle) * radius;
+      const sparkY = groundY - progress * (24 + (index % 6) * 9) - (index % 3) * 3;
+      beam.fillStyle(
+        index % 3 === 0 ? 0xa8fff3 : 0x38f8e8,
+        (1 - progress) * 0.9,
+      );
+      beam.fillEllipse(
+        sparkX,
+        sparkY,
+        index % 5 === 0 ? 5 : 3,
+        index % 5 === 0 ? 13 : 8,
+      );
+    }
   }
 
   /** Muestra en pantalla qué teclas de movimiento se están pulsando. */
