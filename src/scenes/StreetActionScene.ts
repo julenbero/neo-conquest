@@ -438,8 +438,12 @@ export class StreetActionScene extends Phaser.Scene {
     // Recupera HP/escudo/munición de la incursión anterior, si la hay.
     this.applySquadSnapshot();
 
-    // Vehículo estacionado en una posición aleatoria junto al jugador.
-    const vehicleSpawn = this.findRandomVehicleSpawn(playerSpawn);
+    // Vehículo estacionado en una posición aleatoria independiente del
+    // jugador, en cualquier calle o plaza abierta del distrito.
+    const vehicleSpawn = this.findRandomOpenPosition({
+      margin: 45,
+      avoidPlayerDistance: 260,
+    });
     this.vehicleSystem = new VehicleSystem(
       this,
       this.player,
@@ -1358,48 +1362,6 @@ export class StreetActionScene extends Phaser.Scene {
     }
 
     return fallback;
-  }
-
-  /** Posición aleatoria y despejada alrededor del punto de aparición del jugador. */
-  private findRandomVehicleSpawn(playerSpawn: {
-    x: number;
-    y: number;
-  }): { x: number; y: number } {
-    const minDistance = 95;
-    let best = this.findOpenWorldPosition(playerSpawn, 45);
-    let bestDistance = Phaser.Math.Distance.Between(
-      best.x,
-      best.y,
-      playerSpawn.x,
-      playerSpawn.y,
-    );
-
-    for (let attempt = 0; attempt < 24; attempt += 1) {
-      const angle = Math.random() * Math.PI * 2;
-      const distance = Phaser.Math.Between(110, 165);
-      const candidate = this.findOpenWorldPosition(
-        {
-          x: playerSpawn.x + Math.cos(angle) * distance,
-          y: playerSpawn.y + Math.sin(angle) * distance,
-        },
-        45,
-      );
-      const candidateDistance = Phaser.Math.Distance.Between(
-        candidate.x,
-        candidate.y,
-        playerSpawn.x,
-        playerSpawn.y,
-      );
-      if (candidateDistance > bestDistance) {
-        best = candidate;
-        bestDistance = candidateDistance;
-      }
-      if (candidateDistance >= minDistance) {
-        return candidate;
-      }
-    }
-
-    return best;
   }
 
   /**
