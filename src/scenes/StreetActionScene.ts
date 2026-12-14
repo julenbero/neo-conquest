@@ -1689,12 +1689,16 @@ export class StreetActionScene extends Phaser.Scene {
     frame: number,
     displayHeight: number,
     fallbackKey: string,
+    rotation = 0,
   ): Phaser.GameObjects.Image {
     if (this.hasActionPropsSheet()) {
       const sprite = this.physics.add.staticImage(x, y, 'action_props', frame);
-      sprite.setOrigin(0.5, 0.9);
+      // El origen rotado debe fijarse antes de refrescar el cuerpo para
+      // que la colisión quede centrada sobre el sprite ya girado.
+      sprite.setOrigin(0.5, rotation !== 0 ? 0.5 : 0.9);
       sprite.setDisplaySize(displayHeight * (448 / 378), displayHeight);
       sprite.refreshBody();
+      sprite.setRotation(rotation);
       sprite.setDepth(y);
       return sprite;
     }
@@ -1812,11 +1816,26 @@ export class StreetActionScene extends Phaser.Scene {
   }
 
   private createDecorProp(x: number, y: number, frame: number, rotation = 0): void {
-    const sprite = this.addActionPropSprite(x, y, frame, 62, PROP_TEXTURE_KEYS.senal);
-    if (rotation !== 0) {
-      sprite.setOrigin(0.5, 0.5);
-      sprite.setRotation(rotation);
-      (sprite as Phaser.Types.Physics.Arcade.ImageWithStaticBody).refreshBody?.();
+    const sprite = this.addActionPropSprite(
+      x,
+      y,
+      frame,
+      62,
+      PROP_TEXTURE_KEYS.senal,
+      rotation,
+    );
+    if (frame === 21) {
+      // La barrera es una franja estrecha: su cuerpo sigue la dirección
+      // visual (ancho si va horizontal, alto si va rotada 90°), no todo el frame.
+      const body = sprite.body as Phaser.Physics.Arcade.StaticBody | null;
+      if (body) {
+        if (rotation !== 0) {
+          body.setSize(28, 54, true);
+        } else {
+          body.setSize(54, 28, true);
+        }
+        body.updateCenter();
+      }
     }
     const prop: ActionProp = {
       sprite,
