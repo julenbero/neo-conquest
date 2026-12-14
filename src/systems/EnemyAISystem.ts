@@ -9,6 +9,7 @@ import {
   type EnemyKind,
 } from './TextureGenerator';
 import { COMBAT_DAMAGE_EVENT } from '../types/combat';
+import { soundEffects } from './SoundEffectSystem';
 
 /** Texturas y medidas de los enemigos. */
 const ENEMY_BULLET_TEXTURE_KEY = 'enemy-bullet';
@@ -801,6 +802,16 @@ export class EnemyAISystem {
     bullet.setData('expireAt', now + ENEMY_BULLET_LIFETIME_MS);
 
     this.spawnMuzzleFlash(muzzleX, muzzleY, angle);
+    const distanceToTarget = Phaser.Math.Distance.Between(
+      enemy.x,
+      enemy.y,
+      target.x,
+      target.y,
+    );
+    soundEffects.play(
+      'enemyShoot',
+      Phaser.Math.Clamp(1 - distanceToTarget / 900, 0.18, 1),
+    );
     enemy.playFireAnimation(now);
   }
 
@@ -955,6 +966,7 @@ export class EnemyAISystem {
   }
 
   private spawnDeathEffect(x: number, y: number): void {
+    soundEffects.play('explosion', 0.5);
     const ring = this.scene.add
       .circle(x, y, 16, 0xff8a3d, 0)
       .setStrokeStyle(3, 0xff8a3d, 0.9)

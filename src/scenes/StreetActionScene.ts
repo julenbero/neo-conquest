@@ -24,6 +24,7 @@ import {
   type BuildingChaosLevel,
 } from '../systems/TextureGenerator';
 import { HudOverlay } from '../ui/HudOverlay';
+import { soundEffects } from '../systems/SoundEffectSystem';
 import {
   SQUAD_SNAPSHOT_KEY,
   type IncursionData,
@@ -494,12 +495,14 @@ export class StreetActionScene extends Phaser.Scene {
     this.createActiveRunnerBeam();
 
     const handleDamage = (event: CombatDamageEvent): void => {
+      soundEffects.play('hit', event.crit ? 1.25 : 1);
       this.spawnDamageText(event);
     };
     this.events.on(COMBAT_DAMAGE_EVENT, handleDamage);
 
     // Pose breve de disparo cada vez que el arma lanza un proyectil.
     const handlePlayerFired = (): void => {
+      soundEffects.play('shoot');
       this.player.playPose('fire');
     };
     this.events.on(PLAYER_FIRED_EVENT, handlePlayerFired);
@@ -584,6 +587,7 @@ export class StreetActionScene extends Phaser.Scene {
       this.activeRunnerBaseScaleY = this.player.scaleY;
     }
     this.activeRunnerEffectDurationMs = districtEntry ? 4000 : 1050;
+    soundEffects.play('teleport');
     this.activeRunnerBeamStartedAt = this.time.now;
     this.activeRunnerBeam.setVisible(true);
     this.updateActiveRunnerBeam(this.time.now);
@@ -787,6 +791,7 @@ export class StreetActionScene extends Phaser.Scene {
     const incursion = this.incursionData;
 
     if (victory) {
+      soundEffects.play('capture');
       this.showResolutionNotice('DISTRITO CONQUISTADO', '#34d399');
       this.time.delayedCall(1600, () => {
         this.scene.start(incursion.returnScene, {
@@ -798,6 +803,7 @@ export class StreetActionScene extends Phaser.Scene {
       // Bloquea la entrada durante el aviso; el escuadrón se restaura
       // justo antes de volver al mapa para poder reintentar.
       this.player.setControlsEnabled(false);
+      soundEffects.play('failure');
       this.showResolutionNotice('ESCUDRÓN CAÍDO', '#f87171');
       this.time.delayedCall(1600, () => {
         this.player.restoreSquadHealth();
@@ -982,6 +988,11 @@ export class StreetActionScene extends Phaser.Scene {
     const now = this.time.now;
 
     this.player.playPose('skill');
+    if (profile.role === 'medic') {
+      soundEffects.play('heal');
+    } else if (profile.role !== 'netrunner' && profile.role !== 'hacker') {
+      soundEffects.play('ability');
+    }
 
     switch (profile.role) {
       case 'tank': {
@@ -1028,6 +1039,7 @@ export class StreetActionScene extends Phaser.Scene {
   private triggerEmpPulse(): void {
     const origin = this.getActiveOrigin();
 
+    soundEffects.play('emp');
     this.spawnEmpRing(origin.x, origin.y, 0x22d3ee, 0);
     this.spawnEmpRing(origin.x, origin.y, 0xa855f7, 90);
     this.cameras.main.shake(120, 0.004);
@@ -2057,6 +2069,10 @@ export class StreetActionScene extends Phaser.Scene {
     }
     prop.lastDamageAt = now;
     prop.hp = Math.max(0, prop.hp - damage);
+    soundEffects.play(
+      prop.hp <= 0 ? 'explosion' : 'hit',
+      prop.hp <= 0 ? 0.55 : 0.7,
+    );
 
     if (prop.kind === 'lamp') {
       if (prop.hp <= 0) {

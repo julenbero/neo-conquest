@@ -7,6 +7,7 @@ import {
   getGridSpriteBounds,
   type HelicopterModel,
 } from './TextureGenerator';
+import { soundEffects } from './SoundEffectSystem';
 
 const WORLD_MIN = 140;
 const WORLD_MAX = 2260;
@@ -372,6 +373,7 @@ export class HelicopterSystem {
     if (heli.detectionProgress >= 1 && !heli.alerted) {
       heli.alerted = true;
       heli.trackingUntil = time + 2500;
+      soundEffects.play('alarm');
       this.spawnAlertText(targetX, targetY);
     }
     if (tracking && time >= heli.trackingUntil) {

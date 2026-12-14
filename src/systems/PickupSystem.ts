@@ -3,6 +3,7 @@ import type { PlayerController } from './PlayerController';
 import type { WeaponSystem } from './WeaponSystem';
 import type { VehicleSystem } from './VehicleSystem';
 import { PICKUP_TEXTURE_KEYS } from './TextureGenerator';
+import { soundEffects } from './SoundEffectSystem';
 
 export type PickupType = 'shield' | 'weapon' | 'vehicle' | 'money';
 
@@ -128,6 +129,9 @@ export class PickupSystem {
       message = '¡AL BLINDADO!';
     }
 
+    if (pickup.type !== 'vehicle') {
+      soundEffects.play('pickup');
+    }
     this.consumePickup(pickup, message);
   };
 

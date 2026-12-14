@@ -4,6 +4,7 @@ import {
   SQUAD_SNAPSHOT_KEY,
   type CampaignSave,
 } from '../types/strategy';
+import { soundEffects } from '../systems/SoundEffectSystem';
 
 const DESIGN_WIDTH = 1280;
 const DESIGN_HEIGHT = 720;
@@ -183,6 +184,7 @@ export class MainMenuScene extends Phaser.Scene {
     this.backgroundOverlay = null;
     this.audioMuted = this.loadAudioMuted();
     this.sound.setMute(this.audioMuted);
+    soundEffects.setMuted(this.audioMuted);
     this.registry.set(AUDIO_MUTED_KEY, this.audioMuted);
 
     this.scale.on(Phaser.Scale.Events.RESIZE, this.handleResize);
@@ -250,12 +252,14 @@ export class MainMenuScene extends Phaser.Scene {
       this.moveSelection(1);
     }
     if (Phaser.Input.Keyboard.JustDown(this.keyEnter)) {
+      soundEffects.play('uiClick');
       this.selectedButton?.action();
     }
     if (
       Phaser.Input.Keyboard.JustDown(this.keyEscape) &&
       this.currentView !== 'main'
     ) {
+      soundEffects.play('uiBack');
       this.showView('main');
     }
   }
@@ -722,6 +726,7 @@ export class MainMenuScene extends Phaser.Scene {
   private toggleAudio(): void {
     this.audioMuted = !this.audioMuted;
     this.sound.setMute(this.audioMuted);
+    soundEffects.setMuted(this.audioMuted);
     this.registry.set(AUDIO_MUTED_KEY, this.audioMuted);
     try {
       window.localStorage.setItem(AUDIO_MUTED_KEY, this.audioMuted ? '1' : '0');
@@ -731,6 +736,9 @@ export class MainMenuScene extends Phaser.Scene {
     this.audioButton?.label.setText(
       this.audioMuted ? 'SFX OFF' : 'SFX ON',
     );
+    if (!this.audioMuted) {
+      soundEffects.play('uiClick');
+    }
     this.refreshButtonStates();
   }
 
@@ -921,12 +929,19 @@ export class MainMenuScene extends Phaser.Scene {
     this.drawButtonVisual(button, false);
 
     hitArea.on('pointerover', () => {
+      if (this.selectedButton !== button) {
+        soundEffects.unlock();
+        soundEffects.play('uiHover');
+      }
       this.selectedButton = button;
       this.refreshButtonStates();
     });
     hitArea.on('pointerdown', () => {
       this.selectedButton = button;
       this.refreshButtonStates();
+      if (button !== this.audioButton) {
+        soundEffects.play('uiClick');
+      }
       action();
     });
 
@@ -1023,6 +1038,7 @@ export class MainMenuScene extends Phaser.Scene {
     const nextIndex =
       (currentIndex + direction + buttons.length) % buttons.length;
     this.selectedButton = buttons[nextIndex]!;
+    soundEffects.play('uiHover');
     this.refreshButtonStates();
   }
 

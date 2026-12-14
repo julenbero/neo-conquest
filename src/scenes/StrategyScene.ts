@@ -16,6 +16,7 @@ import {
   type StrategyMapData,
 } from '../types/strategy';
 import { preloadExternalSprites } from '../systems/TextureGenerator';
+import { soundEffects } from '../systems/SoundEffectSystem';
 
 /** Marco exterior del teatro de operaciones. */
 const MAP_FRAME = { x: 40, y: 96, width: 832, height: 524 };
@@ -915,6 +916,9 @@ export class StrategyScene extends Phaser.Scene {
       territory.setInteractive(polygon, Phaser.Geom.Polygon.Contains);
 
       territory.on('pointerover', () => {
+        if (!view.hovered) {
+          soundEffects.play('uiHover');
+        }
         view.hovered = true;
         this.paintTerritory(view);
       });
@@ -924,7 +928,10 @@ export class StrategyScene extends Phaser.Scene {
         this.paintTerritory(view);
       });
 
-      territory.on('pointerdown', () => this.selectDistrict(district.id));
+      territory.on('pointerdown', () => {
+        soundEffects.play('uiClick');
+        this.selectDistrict(district.id);
+      });
 
       this.districtViews.push(view);
       this.paintTerritory(view);
@@ -1452,6 +1459,7 @@ export class StrategyScene extends Phaser.Scene {
       this.panelHint
         .setText('Solo puedes reforzar distritos bajo tu control.')
         .setColor('#f59e0b');
+      soundEffects.play('uiError');
       return;
     }
 
@@ -1459,6 +1467,7 @@ export class StrategyScene extends Phaser.Scene {
       this.panelHint
         .setText('Sin puntos de acción este turno.')
         .setColor('#f59e0b');
+      soundEffects.play('uiError');
       return;
     }
 
@@ -1478,6 +1487,7 @@ export class StrategyScene extends Phaser.Scene {
         `Guarnición reforzada (+1 tropa) · ${this.reinforcementPoints} puntos restantes.`,
       )
       .setColor('#34d399');
+    soundEffects.play('pickup');
   }
 
   private updateCreditsDisplay(): void {
@@ -1736,6 +1746,13 @@ export class StrategyScene extends Phaser.Scene {
           ? `AVANCE ESTRATÉGICO · ${this.shortName(district)}`
           : `INCURSIÓN FALLIDA · ${this.shortName(district)}`,
       outcome === 'capture' ? '#34d399' : outcome === 'partial' ? '#fbbf24' : '#f87171',
+    );
+    soundEffects.play(
+      outcome === 'capture'
+        ? 'capture'
+        : outcome === 'partial'
+          ? 'turnCycle'
+          : 'failure',
     );
     this.lastAction = `incursión estratégica ${this.shortName(district)} ${outcome}`;
   }
@@ -2033,6 +2050,7 @@ export class StrategyScene extends Phaser.Scene {
     }
 
     this.bankruptcyActive = true;
+    soundEffects.play('alarm');
     const playerFaction = this.mapData.factions.find((faction) => faction.isPlayer);
     const ownedDistricts = playerFaction
       ? this.mapData.districts.filter((district) => district.owner === playerFaction.id)
@@ -2139,10 +2157,12 @@ export class StrategyScene extends Phaser.Scene {
           `Distritos +${incomeBreakdown.districtsIncome.toLocaleString('es-ES')}¢ · Bonificaciones +${incomeBreakdown.bonuses.toLocaleString('es-ES')}¢ · Base facción +${incomeBreakdown.factionBaseIncome}¢ | Total ciclo: +${income.toLocaleString('es-ES')}¢`,
         )
         .setColor('#34d399');
+      soundEffects.play('turnCycle');
     } catch {
       this.panelHint
         .setText('No se pudo procesar el turno rival.')
         .setColor('#f87171');
+      soundEffects.play('uiError');
     } finally {
       this.factionTurnPending = false;
       this.turnButton.label.setText('TURN CYCLE');
@@ -2233,12 +2253,16 @@ export class StrategyScene extends Phaser.Scene {
       .setDepth(22);
 
     background.on('pointerover', () => {
+      soundEffects.play('uiHover');
       background.setFillStyle(color, filled ? 0.35 : 0.14);
     });
     background.on('pointerout', () => {
       background.setFillStyle(filled ? color : 0x0b1220, filled ? 0.2 : 1);
     });
-    background.on('pointerdown', onClick);
+    background.on('pointerdown', () => {
+      soundEffects.play('uiClick');
+      onClick();
+    });
 
     return { background, label: text };
   }

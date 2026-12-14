@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import type { PlayerController } from './PlayerController';
 import squadData from '../data/squad.json';
 import { MUZZLE_FLASH_TEXTURE_KEY } from './TextureGenerator';
+import { soundEffects } from './SoundEffectSystem';
 import {
   PLAYER_FIRED_EVENT,
   type WeaponConfig,
@@ -639,6 +640,7 @@ export class WeaponSystem {
     this.weaponState.isReloading = true;
     this.weaponState.reloadEndsAt =
       now + this.weaponConfig.reloadTime * 1000;
+    soundEffects.play('reload');
   }
 
   private finishReloadIfNeeded(now: number): void {

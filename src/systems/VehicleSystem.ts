@@ -5,6 +5,7 @@ import {
   PROP_TEXTURE_KEYS,
   VEHICLE_TEXTURE_KEYS,
 } from './TextureGenerator';
+import { soundEffects } from './SoundEffectSystem';
 
 /** Velocidades y aceleraciones en píxeles por segundo (o por segundo al cuadrado). */
 const NITRO_GHOST_WIDTH = 52;
@@ -261,6 +262,9 @@ export class VehicleSystem {
     this.hp = Math.max(0, this.hp - amount);
     this.flashHit();
     this.updateVehicleFacing();
+    if (this.hp > 0) {
+      soundEffects.play('vehicleCrash', 0.55);
+    }
 
     if (this.hp <= 0) {
       this.wreck();
@@ -483,6 +487,7 @@ export class VehicleSystem {
     }
 
     this.wrecked = true;
+    soundEffects.play('explosion');
     this.hitFlashTimer?.remove(false);
     this.updateVehicleFacing();
 
@@ -556,6 +561,7 @@ export class VehicleSystem {
     }
 
     this.driving = true;
+    soundEffects.play('vehicleEnter');
     this.lastToggleAt = now;
     this.useEndsAt = now + Phaser.Math.Between(25000, 45000);
     this.vehicle.setImmovable(false);
@@ -603,6 +609,7 @@ export class VehicleSystem {
 
     this.player.setVisible(true);
     this.player.setControlsEnabled(true);
+    soundEffects.play('vehicleExit');
 
     this.scene.cameras.main.startFollow(this.player, true, 0.1, 0.1);
   }

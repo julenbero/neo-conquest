@@ -7,6 +7,7 @@ import {
   runnerRunTextureKey,
   runnerSkillTextureKey,
 } from './TextureGenerator';
+import { soundEffects } from './SoundEffectSystem';
 
 /** Valores de reserva si squad.json no contiene datos válidos. */
 const DEFAULT_MAX_HP = 100;
@@ -604,10 +605,12 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
       this.sprintUntil = 0;
       this.setTint(0x64748b);
       this.setAlpha(0.55);
+      soundEffects.play('playerDown');
       this.showDownedMarker(this.activeRunnerIndex);
       return;
     }
 
+    soundEffects.play('hit', hpDamage > 0 ? 1 : 0.45);
     this.playPose('hit');
   }
 
