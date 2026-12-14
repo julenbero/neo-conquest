@@ -1811,8 +1811,13 @@ export class StreetActionScene extends Phaser.Scene {
     }
   }
 
-  private createDecorProp(x: number, y: number, frame: number): void {
+  private createDecorProp(x: number, y: number, frame: number, rotation = 0): void {
     const sprite = this.addActionPropSprite(x, y, frame, 62, PROP_TEXTURE_KEYS.senal);
+    if (rotation !== 0) {
+      sprite.setOrigin(0.5, 0.5);
+      sprite.setRotation(rotation);
+      (sprite as Phaser.Types.Physics.Arcade.ImageWithStaticBody).refreshBody?.();
+    }
     const prop: ActionProp = {
       sprite,
       kind: 'decor',
@@ -1917,7 +1922,6 @@ export class StreetActionScene extends Phaser.Scene {
     const centerY = outer.y + outer.height / 2;
     const left = outer.x - SIDEWALK_MARGIN + 8;
     const right = outer.x + outer.width + SIDEWALK_MARGIN - 8;
-    const top = outer.y - SIDEWALK_MARGIN + 8;
     const bottom = outer.y + outer.height + SIDEWALK_MARGIN - 8;
     const placementIndex = this.actionPropPlacementIndex;
     this.actionPropPlacementIndex += 1;
@@ -1940,14 +1944,29 @@ export class StreetActionScene extends Phaser.Scene {
       );
     }
 
-    // Un complemento urbano por manzana (sin semáforo ni rejilla 22:
-    // el semáforo va a esquinas y la rejilla 22 solo a la vía, junto al bordillo).
+    // Un complemento urbano por manzana sobre la acera sur/lateral (nunca
+    // en el borde norte, desde donde el sprite se proyecta a la vía).
+    // La barrera (21) rota para seguir la dirección del bordillo.
     const decorFrames = [19, 20, 21, 23];
-    this.createDecorProp(
-      centerX + 26,
-      top,
-      decorFrames[this.decorPropCount++ % decorFrames.length]!,
-    );
+    const decorFrame = decorFrames[this.decorPropCount++ % decorFrames.length]!;
+    const decorEdge = this.decorPropCount % 3;
+    if (decorEdge === 0) {
+      this.createDecorProp(centerX + 26, outer.y + outer.height + 11, decorFrame, 0);
+    } else if (decorEdge === 1) {
+      this.createDecorProp(
+        outer.x + outer.width + 11,
+        centerY - 20,
+        decorFrame,
+        decorFrame === 21 ? Math.PI / 2 : 0,
+      );
+    } else {
+      this.createDecorProp(
+        outer.x - 11,
+        centerY - 20,
+        decorFrame,
+        decorFrame === 21 ? Math.PI / 2 : 0,
+      );
+    }
 
     // Semáforo táctico solo en la esquina de acera orientada a la
     // intersección sureste de la manzana (dentro de la banda de acera,
