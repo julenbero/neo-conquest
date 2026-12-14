@@ -1932,8 +1932,12 @@ export class StreetActionScene extends Phaser.Scene {
       );
     }
 
-    // Un complemento urbano por manzana, rotando los seis frames.
-    this.createDecorProp(centerX + 26, top, 18 + (this.decorPropCount++ % 6));
+    // Un complemento urbano por manzana (sin semáforo: va a esquinas).
+    this.createDecorProp(centerX + 26, top, 19 + (this.decorPropCount++ % 5));
+
+    // Semáforo táctico solo en la esquina de acera de la intersección
+    // sureste de la manzana (una por intersección, sin duplicar entre bloques).
+    this.createDecorProp((col + 1) * BLOCK_PITCH - 26, (row + 1) * BLOCK_PITCH - 26, 18);
 
     const shouldPlaceGrate =
       this.buildingChaosLevel === 'stable'
