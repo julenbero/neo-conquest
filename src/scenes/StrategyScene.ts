@@ -41,8 +41,16 @@ const PLAYER_FALLBACK_COLOR = '#94a3b8';
 /** Puntos de acción que se reparten al entrar al mapa (un turno). */
 const REINFORCEMENT_POINTS_PER_TURN = 3;
 
-/** Coste mínimo de una operación estratégica (incursión). */
-const MIN_OPERATION_COST = 100;
+/**
+ * Coste explícito de una incursión estratégica:
+ * base + fortaleza × coste por nivel + amenaza × coste por nivel.
+ */
+const INCURSION_BASE_COST = 50;
+const INCURSION_FORTIFICATION_COST = 15;
+const INCURSION_THREAT_COST = 10;
+
+/** Umbral de bancarrota: por debajo del coste base no se financia nada. */
+const MIN_OPERATION_COST = INCURSION_BASE_COST;
 
 const LOOT_REGISTRY_KEY = 'ndc-pickup-credits';
 const LOOT_TRANSFERRED_REGISTRY_KEY = 'ndc-loot-transferred';
@@ -52,6 +60,14 @@ const CONQUERED_GARRISON = 4;
 
 /** Retícula de calles/manzanas dibujada dentro de cada territorio. */
 const CITY_STEP = 26;
+
+/** Desglose auditado de los ingresos de un ciclo de TURN CYCLE. */
+interface TurnIncomeBreakdown {
+  districtsIncome: number;
+  bonuses: number;
+  factionBaseIncome: number;
+  total: number;
+}
 
 interface DistrictView {
   district: District;
@@ -1573,9 +1589,20 @@ export class StrategyScene extends Phaser.Scene {
     );
 
     this.panelFactionBonus.setText(faction.bonus || 'Sin bonificación registrada.');
-    this.panelHint
-      .setText('Habilidad táctica disponible en este sector.')
-      .setColor('#64748b');
+    if (!faction.isPlayer) {
+      const incursionCost = this.calculateStrategicIncursionCost(district);
+      const affordable = this.campaignCredits >= incursionCost;
+      this.panelHint
+        .setText(
+          `Coste INCURSIONAR: ${incursionCost}¢ (base ${INCURSION_BASE_COST}¢ + fortaleza ${district.fortificationLevel * INCURSION_FORTIFICATION_COST}¢ + amenaza ${threat * INCURSION_THREAT_COST}¢)` +
+            (affordable ? '' : ' · Fondos insuficientes'),
+        )
+        .setColor(affordable ? '#fbbf24' : '#f87171');
+    } else {
+      this.panelHint
+        .setText('Habilidad táctica disponible en este sector.')
+        .setColor('#64748b');
+    }
   }
 
   private reinforceSelected(): void {
@@ -1660,12 +1687,23 @@ export class StrategyScene extends Phaser.Scene {
       return;
     }
 
+    const threat = this.getThreatLevel(district);
+    const deploymentCost = this.calculateStrategicIncursionCost(district);
+    if (this.campaignCredits < deploymentCost) {
+      this.panelHint
+        .setText(
+          `Fondos insuficientes para INCURSIONAR: necesitas ${deploymentCost}¢ y tienes ${this.campaignCredits}¢. Completa TURN CYCLE o recoge botín en LAUNCH RAID.`,
+        )
+        .setColor('#f87171');
+      return;
+    }
+
     this.reinforcementPoints -= 1;
+    this.campaignCredits -= deploymentCost;
 
     const playerTroops = this.mapData.districts
       .filter((entry) => entry.owner === playerFaction.id)
       .reduce((sum, entry) => sum + Math.max(0, entry.garrison), 0);
-    const threat = this.getThreatLevel(district);
     const attackPower =
       playerTroops * 9 + this.reinforcementPoints * 6 + Phaser.Math.Between(0, 30);
     const defensePower =
@@ -1674,9 +1712,6 @@ export class StrategyScene extends Phaser.Scene {
       threat * 8 +
       Math.ceil(district.commander.hp / 30) +
       Phaser.Math.Between(0, 30);
-
-    const deploymentCost = 100;
-    this.campaignCredits = Math.max(0, this.campaignCredits - deploymentCost);
 
     let outcome: 'capture' | 'partial' | 'failure';
     let enemyLoss = 0;
@@ -1720,10 +1755,10 @@ export class StrategyScene extends Phaser.Scene {
     const net = reward - deploymentCost;
     const summary =
       outcome === 'capture'
-        ? `CAPTURA · ${this.shortCode(district)} | Poder ${attackPower} vs ${defensePower} | Bajas ${playerLosses} | +${reward}¢ (coste -${deploymentCost}¢, neto ${net >= 0 ? '+' : ''}${net}¢)`
+        ? `CAPTURA · ${this.shortCode(district)} | Poder ${attackPower} vs ${defensePower} | Bajas ${playerLosses} | Coste -${deploymentCost}¢ +${reward}¢ (neto ${net >= 0 ? '+' : ''}${net}¢)`
         : outcome === 'partial'
-          ? `AVANCE · ${this.shortCode(district)} | Poder ${attackPower} vs ${defensePower} | Enemigo -${enemyLoss} tropas, fortaleza reducida | Bajas ${playerLosses} | +${reward}¢ (neto ${net >= 0 ? '+' : ''}${net}¢)`
-          : `FRACASO · ${this.shortCode(district)} | Poder ${attackPower} vs ${defensePower} | Enemigo -1 tropa | Bajas ${playerLosses} | Botín +${reward}¢ (neto ${net >= 0 ? '+' : ''}${net}¢)`;
+          ? `AVANCE · ${this.shortCode(district)} | Poder ${attackPower} vs ${defensePower} | Enemigo -${enemyLoss} tropas, fortaleza reducida | Bajas ${playerLosses} | Coste -${deploymentCost}¢ +${reward}¢ (neto ${net >= 0 ? '+' : ''}${net}¢)`
+          : `FRACASO · ${this.shortCode(district)} | Poder ${attackPower} vs ${defensePower} | Enemigo -1 tropa | Bajas ${playerLosses} | Coste -${deploymentCost}¢ Botín +${reward}¢ (neto ${net >= 0 ? '+' : ''}${net}¢)`;
     this.panelHint.setText(summary).setColor(
       outcome === 'capture' ? '#34d399' : outcome === 'partial' ? '#fbbf24' : '#f87171',
     );
@@ -1965,20 +2000,47 @@ export class StrategyScene extends Phaser.Scene {
     });
   }
 
-  /** Ingresos por turno: suma de distritos propios con su bonificación. */
-  private calculateTurnIncome(): number {
+  /** Coste explícito de INCURSIONAR según fortaleza y amenaza del objetivo. */
+  private calculateStrategicIncursionCost(district: District): number {
+    const threat = this.getThreatLevel(district);
+    return (
+      INCURSION_BASE_COST +
+      district.fortificationLevel * INCURSION_FORTIFICATION_COST +
+      threat * INCURSION_THREAT_COST
+    );
+  }
+
+  /**
+   * Desglose de ingresos del ciclo. La base de facción es 0: no existe
+   * ninguna suma oculta; solo cuentan los ingresos de los distritos
+   * propios y la bonificación porcentual de cada uno.
+   */
+  private calculateTurnIncomeBreakdown(): TurnIncomeBreakdown {
     const playerFaction = this.mapData.factions.find((faction) => faction.isPlayer);
     if (!playerFaction) {
-      return 0;
+      return { districtsIncome: 0, bonuses: 0, factionBaseIncome: 0, total: 0 };
     }
 
-    return this.mapData.districts
-      .filter((district) => district.owner === playerFaction.id)
-      .reduce(
-        (sum, district) =>
-          sum + Math.round(district.income * (1 + Math.max(0, district.bonusValue))),
-        0,
-      );
+    let districtsIncome = 0;
+    let bonuses = 0;
+    for (const district of this.mapData.districts) {
+      if (district.owner !== playerFaction.id) {
+        continue;
+      }
+      districtsIncome += district.income;
+      bonuses += Math.round(district.income * Math.max(0, district.bonusValue));
+    }
+
+    return {
+      districtsIncome,
+      bonuses,
+      factionBaseIncome: 0,
+      total: districtsIncome + bonuses,
+    };
+  }
+
+  private calculateTurnIncome(): number {
+    return this.calculateTurnIncomeBreakdown().total;
   }
 
   /** Derrota solo si no hay fondos ni ingresos/fuerzas capaces de recuperarlos. */
@@ -2091,7 +2153,8 @@ export class StrategyScene extends Phaser.Scene {
       .setText('Consultando a las facciones rivales...')
       .setColor('#fbbf24');
 
-    const income = this.calculateTurnIncome();
+    const incomeBreakdown = this.calculateTurnIncomeBreakdown();
+    const income = incomeBreakdown.total;
     this.campaignCredits += income;
     this.updateCreditsDisplay();
 
@@ -2107,7 +2170,7 @@ export class StrategyScene extends Phaser.Scene {
       this.setIntel(result.intelMessage, result.source);
       this.panelHint
         .setText(
-          `Ingresos del turno: +${income.toLocaleString('es-ES')}¢ · Turno rival completado · puntos restaurados.`,
+          `Distritos +${incomeBreakdown.districtsIncome.toLocaleString('es-ES')}¢ · Bonificaciones +${incomeBreakdown.bonuses.toLocaleString('es-ES')}¢ · Base facción +${incomeBreakdown.factionBaseIncome}¢ | Total ciclo: +${income.toLocaleString('es-ES')}¢`,
         )
         .setColor('#34d399');
     } catch {
