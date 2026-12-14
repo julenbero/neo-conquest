@@ -5,7 +5,8 @@ Backend serverless mínimo para resolver el turno táctico de las facciones riva
 ## Estructura
 
 - `turnHandler.ts`: Lambda `POST /turn` (Node.js 20+).
-- `template.yaml`: SAM con `AWS::Serverless::Function`, tabla DynamoDB e IAM.
+- `rankingHandler.ts`: Lambda `GET /ranking` y `POST /scores` con JWT de Cognito.
+- `template.yaml`: SAM con `AWS::Serverless::Function`, tablas DynamoDB, Cognito e IAM.
 - `package.json`: dependencias del handler.
 
 ## Variables de entorno
@@ -28,7 +29,16 @@ sam build
 sam deploy --guided   # stack neo-district-backend, permite /turn, tabla y modelo
 ```
 
-Al terminar, `TurnApiUrl` del stack es el endpoint para `VITE_AWS_API_URL` en el frontend.
+Al terminar, usa estos outputs en el frontend (`.env.local`):
+
+| Variable frontend | Valor del stack |
+| --- | --- |
+| `VITE_AWS_API_URL` | `ApiBaseUrl` (`https://.../Prod`) |
+| `VITE_AWS_REGION` | Región del stack |
+| `VITE_COGNITO_USER_POOL_ID` | `UserPoolId` |
+| `VITE_COGNITO_CLIENT_ID` | `UserPoolClientId` |
+
+El ranking requiere que los cuatro valores estén definidos. Sin ellos, el juego sigue en modo local y el panel muestra `LOCAL FALLBACK`.
 
 > Bedrock requiere que el modelo esté habilitado en la cuenta/región. Si usas un
 > *inference profile* (`us.amazon.nova-lite-v1:0`), ajusta `BedrockModelId` y el
@@ -65,3 +75,12 @@ Respuesta:
 `source` vale `bedrock` si el modelo respondió con movimientos válidos o `fallback`
 si no hay acceso al modelo, falló o superó el timeout. En ambos casos la respuesta
 mantiene la misma forma y nunca rompe el turno del juego.
+
+## Ranking y login
+
+- `GET /ranking` es público y devuelve hasta 50 entradas ordenadas por puntuación.
+- `POST /scores` requiere `Authorization: Bearer <idToken de Cognito>`.
+- La Lambda verifica el JWT contra el JWKS del User Pool y deriva el usuario de sus claims.
+- La puntuación se calcula en el servidor desde los distritos y créditos enviados:
+  distritos propios ×1000 + créditos + guarniciones ×25 + fortificaciones ×100.
+- Las entradas se guardan en la tabla `neo-district-players`, con índice global `ScoreIndex`.

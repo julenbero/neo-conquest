@@ -8,6 +8,19 @@ import {
 } from '../types/strategy';
 import { fetchWorldState } from '../services/awsService';
 import { soundEffects } from '../systems/SoundEffectSystem';
+import {
+  clearRankingSession,
+  confirmSignUp,
+  fetchRanking,
+  getRankingSession,
+  isRankingConfigured,
+  resendConfirmationCode,
+  signInWithEmail,
+  signUpWithEmail,
+  submitRankingScore,
+  type RankingEntry,
+  type RankingSession,
+} from '../services/rankingService';
 
 const DESIGN_WIDTH = 1280;
 const DESIGN_HEIGHT = 720;
@@ -17,7 +30,20 @@ const FONT_TITLE = "'Arial Black', Arial, sans-serif";
 const AUDIO_MUTED_KEY = 'ndc-audio-muted';
 const CREDITS_REGISTRY_KEY = 'ndc-campaign-credits';
 
-type MenuView = 'main' | 'rules' | 'controls';
+type MenuView = 'main' | 'rules' | 'controls' | 'ranking';
+type RankingFieldName = 'email' | 'password' | 'code';
+
+interface RankingField {
+  background: Phaser.GameObjects.Graphics;
+  hitArea: Phaser.GameObjects.Rectangle;
+  label: Phaser.GameObjects.Text;
+  text: Phaser.GameObjects.Text;
+  placeholder: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
 interface MenuButton {
   container: Phaser.GameObjects.Container;
@@ -92,11 +118,13 @@ export class MainMenuScene extends Phaser.Scene {
   private mainContainer!: Phaser.GameObjects.Container;
   private rulesContainer!: Phaser.GameObjects.Container;
   private controlsContainer!: Phaser.GameObjects.Container;
+  private rankingContainer!: Phaser.GameObjects.Container;
   private readonly allButtons: MenuButton[] = [];
   private readonly buttonsByView: Record<MenuView, MenuButton[]> = {
     main: [],
     rules: [],
     controls: [],
+    ranking: [],
   };
   private currentView: MenuView = 'main';
   private selectedButton: MenuButton | null = null;
@@ -113,6 +141,22 @@ export class MainMenuScene extends Phaser.Scene {
   private awsStatusDot: Phaser.GameObjects.Arc | null = null;
   private awsStatusText: Phaser.GameObjects.Text | null = null;
   private awsOnline: boolean | null = null;
+  private rankingSession: RankingSession | null = null;
+  private rankingEntries: RankingEntry[] = [];
+  private rankingPendingConfirmation = false;
+  private rankingBusy = false;
+  private rankingStatusText: Phaser.GameObjects.Text | null = null;
+  private rankingMessageText: Phaser.GameObjects.Text | null = null;
+  private rankingAuthButton: MenuButton | null = null;
+  private rankingModeButton: MenuButton | null = null;
+  private readonly rankingRowTexts: Phaser.GameObjects.Text[] = [];
+  private readonly rankingFields: Partial<Record<RankingFieldName, RankingField>> = {};
+  private readonly rankingFieldValues: Record<RankingFieldName, string> = {
+    email: '',
+    password: '',
+    code: '',
+  };
+  private activeRankingField: RankingFieldName | null = null;
   private lastViewportKey = '';
   private menuBackground: Phaser.GameObjects.Image | null = null;
   private backgroundOverlay: Phaser.GameObjects.Graphics | null = null;
@@ -164,6 +208,43 @@ export class MainMenuScene extends Phaser.Scene {
     }
   };
 
+  private readonly handleRankingKeyDown = (event: KeyboardEvent): void => {
+    if (this.currentView !== 'ranking' || !this.activeRankingField) {
+      return;
+    }
+    const field = this.activeRankingField;
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      const fields: RankingFieldName[] = this.rankingPendingConfirmation
+        ? ['email', 'password', 'code']
+        : ['email', 'password'];
+      const index = fields.indexOf(field);
+      this.activeRankingField = fields[(index + 1) % fields.length]!;
+      this.redrawRankingFields();
+      return;
+    }
+    if (event.key === 'Enter') {
+      void this.handleRankingPrimary();
+      return;
+    }
+    if (event.key === 'Backspace') {
+      this.rankingFieldValues[field] = this.rankingFieldValues[field].slice(0, -1);
+      this.redrawRankingFields();
+      return;
+    }
+    if (event.key.length !== 1) {
+      return;
+    }
+    if (field === 'code' && !/^\d$/.test(event.key)) {
+      return;
+    }
+    const maxLength = field === 'password' ? 64 : field === 'code' ? 8 : 48;
+    if (this.rankingFieldValues[field].length < maxLength) {
+      this.rankingFieldValues[field] += event.key;
+      this.redrawRankingFields();
+    }
+  };
+
   constructor() {
     super({ key: 'MainMenuScene' });
   }
@@ -177,6 +258,7 @@ export class MainMenuScene extends Phaser.Scene {
     this.buttonsByView.main.length = 0;
     this.buttonsByView.rules.length = 0;
     this.buttonsByView.controls.length = 0;
+    this.buttonsByView.ranking.length = 0;
     this.currentView = 'main';
     this.selectedButton = null;
     this.starting = false;
@@ -190,6 +272,22 @@ export class MainMenuScene extends Phaser.Scene {
     this.awsStatusDot = null;
     this.awsStatusText = null;
     this.awsOnline = null;
+    this.rankingSession = getRankingSession();
+    this.rankingEntries = [];
+    this.rankingPendingConfirmation = false;
+    this.rankingBusy = false;
+    this.rankingStatusText = null;
+    this.rankingMessageText = null;
+    this.rankingAuthButton = null;
+    this.rankingModeButton = null;
+    this.rankingRowTexts.length = 0;
+    for (const key of Object.keys(this.rankingFields) as RankingFieldName[]) {
+      delete this.rankingFields[key];
+    }
+    this.rankingFieldValues.email = '';
+    this.rankingFieldValues.password = '';
+    this.rankingFieldValues.code = '';
+    this.activeRankingField = null;
     this.lastViewportKey = '';
     this.menuBackground = null;
     this.backgroundOverlay = null;
@@ -205,6 +303,7 @@ export class MainMenuScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off(Phaser.Scale.Events.RESIZE, this.handleResize);
       this.scale.off(Phaser.Scale.Events.RESIZE, this.resizeBackground);
+      this.input.keyboard?.off('keydown', this.handleRankingKeyDown);
     });
 
     this.drawBackground();
@@ -247,11 +346,14 @@ export class MainMenuScene extends Phaser.Scene {
     this.mainContainer = this.add.container(0, 0).setDepth(10);
     this.rulesContainer = this.add.container(0, 0).setDepth(30);
     this.controlsContainer = this.add.container(0, 0).setDepth(30);
+    this.rankingContainer = this.add.container(0, 0).setDepth(30);
 
     this.createMainMenu();
     this.createRulesPanel();
     this.createControlsPanel();
+    this.createRankingPanel();
     this.registerMenuKeys();
+    this.input.keyboard?.on('keydown', this.handleRankingKeyDown);
     this.showView('main');
     void this.syncAwsStatus();
   }
@@ -267,18 +369,23 @@ export class MainMenuScene extends Phaser.Scene {
     }
 
     if (
-      Phaser.Input.Keyboard.JustDown(this.keyUp) ||
-      Phaser.Input.Keyboard.JustDown(this.keyW)
+      !this.activeRankingField &&
+      (Phaser.Input.Keyboard.JustDown(this.keyUp) ||
+        Phaser.Input.Keyboard.JustDown(this.keyW))
     ) {
       this.moveSelection(-1);
     }
     if (
-      Phaser.Input.Keyboard.JustDown(this.keyDown) ||
-      Phaser.Input.Keyboard.JustDown(this.keyS)
+      !this.activeRankingField &&
+      (Phaser.Input.Keyboard.JustDown(this.keyDown) ||
+        Phaser.Input.Keyboard.JustDown(this.keyS))
     ) {
       this.moveSelection(1);
     }
-    if (Phaser.Input.Keyboard.JustDown(this.keyEnter)) {
+    if (
+      !this.activeRankingField &&
+      Phaser.Input.Keyboard.JustDown(this.keyEnter)
+    ) {
       soundEffects.play('uiClick');
       this.selectedButton?.action();
     }
@@ -286,8 +393,13 @@ export class MainMenuScene extends Phaser.Scene {
       Phaser.Input.Keyboard.JustDown(this.keyEscape) &&
       this.currentView !== 'main'
     ) {
-      soundEffects.play('uiBack');
-      this.showView('main');
+      if (this.activeRankingField) {
+        this.activeRankingField = null;
+        this.redrawRankingFields();
+      } else {
+        soundEffects.play('uiBack');
+        this.showView('main');
+      }
     }
   }
 
@@ -411,6 +523,7 @@ export class MainMenuScene extends Phaser.Scene {
     this.awsStatusText
       ?.setText(online ? 'AWS ONLINE' : 'LOCAL FALLBACK')
       .setColor(online ? '#4ade80' : '#fbbf24');
+    this.refreshRankingAuthUI();
     this.drawViewportFrame();
   }
 
@@ -623,7 +736,7 @@ export class MainMenuScene extends Phaser.Scene {
         'main',
         '16px',
       );
-      nextButtonY += 62;
+      nextButtonY += 58;
       this.createButton(
         this.mainContainer,
         DESIGN_WIDTH / 2,
@@ -637,7 +750,7 @@ export class MainMenuScene extends Phaser.Scene {
         'main',
         '15px',
       );
-      nextButtonY += 62;
+      nextButtonY += 58;
     } else {
       this.createButton(
         this.mainContainer,
@@ -652,7 +765,7 @@ export class MainMenuScene extends Phaser.Scene {
         'main',
         '17px',
       );
-      nextButtonY += 62;
+      nextButtonY += 58;
     }
 
     this.createButton(
@@ -668,7 +781,7 @@ export class MainMenuScene extends Phaser.Scene {
       'main',
       '15px',
     );
-    nextButtonY += 62;
+    nextButtonY += 58;
     this.createButton(
       this.mainContainer,
       DESIGN_WIDTH / 2,
@@ -679,6 +792,20 @@ export class MainMenuScene extends Phaser.Scene {
       0x4ef2d8,
       false,
       () => this.showView('controls'),
+      'main',
+      '15px',
+    );
+    nextButtonY += 58;
+    this.createButton(
+      this.mainContainer,
+      DESIGN_WIDTH / 2,
+      nextButtonY,
+      380,
+      48,
+      '[ RANKING ]',
+      0xfbbf24,
+      false,
+      () => this.showView('ranking'),
       'main',
       '15px',
     );
@@ -891,6 +1018,453 @@ export class MainMenuScene extends Phaser.Scene {
     );
   }
 
+  private createRankingPanel(): void {
+    this.createPanel(
+      this.rankingContainer,
+      'RANKING DE JUGADORES',
+      'Inicia sesión con AWS Cognito y publica tu progreso',
+    );
+
+    this.rankingStatusText = this.add
+      .text(DESIGN_WIDTH / 2, 166, 'COMPROBANDO AWS…', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '11px',
+        letterSpacing: 1,
+        color: '#fbbf24',
+        fontStyle: 'bold',
+      })
+      .setOrigin(0.5);
+    this.rankingContainer.add(this.rankingStatusText);
+
+    this.createRankingField(
+      'email',
+      'CORREO ELECTRÓNICO',
+      430,
+      208,
+      360,
+      'usuario@correo.com',
+    );
+    this.createRankingField(
+      'password',
+      'CONTRASEÑA',
+      850,
+      208,
+      360,
+      '••••••••',
+    );
+    this.createRankingField(
+      'code',
+      'CÓDIGO DE CONFIRMACIÓN',
+      DESIGN_WIDTH / 2,
+      262,
+      360,
+      'Código de 6 dígitos',
+    );
+
+    this.rankingAuthButton = this.createButton(
+      this.rankingContainer,
+      430,
+      308,
+      300,
+      42,
+      'INICIAR SESIÓN',
+      0x22d3ee,
+      true,
+      () => {
+        void this.handleRankingPrimary();
+      },
+      'ranking',
+      '12px',
+    );
+    this.rankingModeButton = this.createButton(
+      this.rankingContainer,
+      850,
+      308,
+      300,
+      42,
+      'CREAR CUENTA',
+      0xff2bd6,
+      false,
+      () => {
+        void this.handleRankingMode();
+      },
+      'ranking',
+      '12px',
+    );
+
+    this.rankingMessageText = this.add
+      .text(DESIGN_WIDTH / 2, 340, '', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '12px',
+        color: '#94a3b8',
+        align: 'center',
+        wordWrap: { width: 820 },
+      })
+      .setOrigin(0.5, 0);
+    this.rankingContainer.add(this.rankingMessageText);
+
+    const heading = this.add
+      .text(
+        DESIGN_WIDTH / 2,
+        388,
+        'POS   JUGADOR                    DISTRITOS   CRÉDITOS   PUNTOS',
+        {
+          fontFamily: FONT_FAMILY,
+          fontSize: '11px',
+          letterSpacing: 1,
+          color: '#22d3ee',
+          fontStyle: 'bold',
+        },
+      )
+      .setOrigin(0.5);
+    this.rankingContainer.add(heading);
+
+    for (let index = 0; index < 8; index += 1) {
+      const row = this.add
+        .text(DESIGN_WIDTH / 2, 414 + index * 24, '', {
+          fontFamily: FONT_FAMILY,
+          fontSize: '12px',
+          color: '#dbeafe',
+        })
+        .setOrigin(0.5);
+      this.rankingContainer.add(row);
+      this.rankingRowTexts.push(row);
+    }
+
+    this.createButton(
+      this.rankingContainer,
+      DESIGN_WIDTH / 2,
+      612,
+      260,
+      42,
+      'VOLVER',
+      0x22d3ee,
+      false,
+      () => this.showView('main'),
+      'ranking',
+      '13px',
+    );
+    this.redrawRankingFields();
+    this.refreshRankingAuthUI();
+  }
+
+  private createRankingField(
+    type: RankingFieldName,
+    label: string,
+    x: number,
+    y: number,
+    width: number,
+    placeholder: string,
+  ): void {
+    const labelText = this.add
+      .text(x - width / 2, y - 28, label, {
+        fontFamily: FONT_FAMILY,
+        fontSize: '10px',
+        letterSpacing: 1,
+        color: '#64748b',
+        fontStyle: 'bold',
+      })
+      .setOrigin(0, 0.5);
+    const background = this.add.graphics();
+    const text = this.add
+      .text(x - width / 2 + 12, y, placeholder, {
+        fontFamily: FONT_FAMILY,
+        fontSize: '13px',
+        color: '#475569',
+      })
+      .setOrigin(0, 0.5);
+    const hitArea = this.add
+      .rectangle(x, y, width, 34, 0x000000, 0)
+      .setInteractive({ useHandCursor: true });
+    hitArea.on('pointerdown', () => {
+      this.activeRankingField = type;
+      soundEffects.play('uiHover');
+      this.redrawRankingFields();
+    });
+    this.rankingContainer.add([labelText, background, hitArea, text]);
+    this.rankingFields[type] = {
+      background,
+      hitArea,
+      label: labelText,
+      text,
+      placeholder,
+      x,
+      y,
+      width,
+      height: 34,
+    };
+  }
+
+  private redrawRankingFields(): void {
+    for (const type of ['email', 'password', 'code'] as RankingFieldName[]) {
+      const field = this.rankingFields[type];
+      if (!field) {
+        continue;
+      }
+      const visible = type !== 'code' || this.rankingPendingConfirmation;
+      field.background.setVisible(visible);
+      field.hitArea.setVisible(visible);
+      field.label.setVisible(visible);
+      field.text.setVisible(visible);
+      if (!visible) {
+        continue;
+      }
+      const active = this.activeRankingField === type;
+      const left = field.x - field.width / 2;
+      const top = field.y - field.height / 2;
+      field.background.clear();
+      field.background.fillStyle(0x050a14, 0.94);
+      field.background.fillRect(left, top, field.width, field.height);
+      field.background.lineStyle(active ? 2 : 1, active ? 0x22d3ee : 0x475569, active ? 0.95 : 0.7);
+      field.background.strokeRect(left, top, field.width, field.height);
+      const value = this.rankingFieldValues[type];
+      const display =
+        type === 'password' && value.length > 0
+          ? '•'.repeat(Math.min(value.length, 24))
+          : value.length > 0
+            ? value
+            : field.placeholder;
+      field.text.setText(display);
+      field.text.setColor(value.length > 0 ? '#e2e8f0' : '#475569');
+    }
+  }
+
+  private setRankingMessage(message: string, isError = false): void {
+    this.rankingMessageText
+      ?.setText(message)
+      .setColor(isError ? '#f87171' : '#94a3b8');
+  }
+
+  private refreshRankingAuthUI(): void {
+    if (this.awsOnline === null) {
+      this.rankingStatusText
+        ?.setText('AWS: COMPROBANDO CONEXIÓN…')
+        .setColor('#fbbf24');
+    } else if (!isRankingConfigured()) {
+      this.rankingStatusText
+        ?.setText('AWS: LOCAL FALLBACK · RANKING NO CONFIGURADO')
+        .setColor('#fbbf24');
+    } else if (this.awsOnline) {
+      this.rankingStatusText
+        ?.setText(
+          this.rankingSession
+            ? `AWS ONLINE · ${this.rankingSession.username.toUpperCase()}`
+            : 'AWS ONLINE · INICIA SESIÓN PARA PUBLICAR TU PUNTUACIÓN',
+        )
+        .setColor('#4ade80');
+    } else {
+      this.rankingStatusText
+        ?.setText('AWS: LOCAL FALLBACK')
+        .setColor('#fbbf24');
+    }
+
+    this.rankingAuthButton?.label.setText(
+      this.rankingSession
+        ? 'CERRAR SESIÓN'
+        : this.rankingPendingConfirmation
+          ? 'CONFIRMAR CÓDIGO'
+          : 'INICIAR SESIÓN',
+    );
+    this.rankingModeButton?.label.setText(
+      this.rankingSession
+        ? 'ACTUALIZAR PUNTUACIÓN'
+        : this.rankingPendingConfirmation
+          ? 'REENVIAR CÓDIGO'
+          : 'CREAR CUENTA',
+    );
+    this.redrawRankingFields();
+  }
+
+  private updateRankingTable(): void {
+    this.rankingRowTexts.forEach((row, index) => {
+      const entry = this.rankingEntries[index];
+      if (!entry) {
+        row.setText('');
+        return;
+      }
+      const position = String(index + 1).padStart(2, '0');
+      const username = entry.username.slice(0, 18).padEnd(20, ' ');
+      row.setText(
+        `${position}   ${username} ${entry.districtsOwned}/15    ${entry.credits.toLocaleString('es-ES')}¢    ${entry.score.toLocaleString('es-ES')}`,
+      );
+      row.setColor(
+        this.rankingSession &&
+          entry.username.toLowerCase() === this.rankingSession.username.toLowerCase()
+          ? '#facc15'
+          : '#dbeafe',
+      );
+    });
+  }
+
+  private currentScoreSubmission(): { credits: number; districts: CampaignSave['districts'] } {
+    const saved = this.loadSavedCampaign();
+    if (saved) {
+      return { credits: saved.credits, districts: saved.districts };
+    }
+    const data = districtsData as unknown as StrategyMapData;
+    return {
+      credits: data.meta.startingCredits,
+      districts: data.districts.map((district) => ({
+        id: district.id,
+        owner: district.owner,
+        garrison: district.garrison,
+        fortificationLevel: district.fortificationLevel,
+      })),
+    };
+  }
+
+  private async refreshRankingData(): Promise<void> {
+    if (this.rankingBusy) {
+      return;
+    }
+    this.rankingBusy = true;
+    this.rankingSession = getRankingSession();
+    this.refreshRankingAuthUI();
+    try {
+      if (!isRankingConfigured()) {
+        this.rankingEntries = [];
+        this.updateRankingTable();
+        this.setRankingMessage(
+          'AWS no configurado: define VITE_AWS_API_URL, VITE_COGNITO_USER_POOL_ID y VITE_COGNITO_CLIENT_ID.',
+          true,
+        );
+        return;
+      }
+
+      if (this.rankingSession) {
+        await submitRankingScore(
+          this.rankingSession,
+          this.currentScoreSubmission(),
+        );
+        this.rankingSession = getRankingSession();
+      }
+      this.rankingEntries = (await fetchRanking()) ?? [];
+      this.updateRankingTable();
+      this.setRankingMessage(
+        this.rankingEntries.length > 0
+          ? 'Ranking actualizado.'
+          : 'Todavía no hay puntuaciones. Inicia sesión y actualiza la tuya.',
+      );
+    } finally {
+      this.rankingBusy = false;
+      this.refreshRankingAuthUI();
+    }
+  }
+
+  private validateRankingInputs(requirePassword = true): boolean {
+    const email = this.rankingFieldValues.email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      this.setRankingMessage('Introduce un correo electrónico válido.', true);
+      soundEffects.play('uiError');
+      return false;
+    }
+    this.rankingFieldValues.email = email;
+    if (requirePassword && this.rankingFieldValues.password.length < 8) {
+      this.setRankingMessage('La contraseña debe tener al menos 8 caracteres.', true);
+      soundEffects.play('uiError');
+      return false;
+    }
+    return true;
+  }
+
+  private async handleRankingPrimary(): Promise<void> {
+    if (this.rankingBusy) {
+      return;
+    }
+    if (this.rankingSession) {
+      clearRankingSession();
+      this.rankingSession = null;
+      this.rankingPendingConfirmation = false;
+      this.rankingFieldValues.password = '';
+      this.rankingFieldValues.code = '';
+      this.activeRankingField = null;
+      this.refreshRankingAuthUI();
+      this.setRankingMessage('Sesión cerrada.');
+      return;
+    }
+
+    const needsPassword = !this.rankingPendingConfirmation;
+    if (!this.validateRankingInputs(needsPassword)) {
+      this.redrawRankingFields();
+      return;
+    }
+    if (this.rankingPendingConfirmation && this.rankingFieldValues.code.length < 6) {
+      this.setRankingMessage('Introduce el código de 6 dígitos enviado a tu correo.', true);
+      soundEffects.play('uiError');
+      return;
+    }
+
+    this.rankingBusy = true;
+    try {
+      const email = this.rankingFieldValues.email.trim().toLowerCase();
+      if (this.rankingPendingConfirmation) {
+        await confirmSignUp(email, this.rankingFieldValues.code.trim());
+        this.rankingPendingConfirmation = false;
+        this.rankingFieldValues.code = '';
+      }
+      this.rankingSession = await signInWithEmail(
+        email,
+        this.rankingFieldValues.password,
+      );
+      this.rankingFieldValues.password = '';
+      this.activeRankingField = null;
+      soundEffects.play('uiConfirm');
+      this.refreshRankingAuthUI();
+      this.rankingBusy = false;
+      await this.refreshRankingData();
+    } catch (error) {
+      this.rankingBusy = false;
+      this.setRankingMessage(
+        error instanceof Error ? error.message : 'No se pudo iniciar sesión.',
+        true,
+      );
+      soundEffects.play('uiError');
+      this.refreshRankingAuthUI();
+    }
+  }
+
+  private async handleRankingMode(): Promise<void> {
+    if (this.rankingBusy) {
+      return;
+    }
+    if (this.rankingSession) {
+      await this.refreshRankingData();
+      this.setRankingMessage('Puntuación actualizada en el ranking.');
+      soundEffects.play('pickup');
+      return;
+    }
+
+    if (!this.validateRankingInputs(!this.rankingPendingConfirmation)) {
+      this.redrawRankingFields();
+      return;
+    }
+    this.rankingBusy = true;
+    try {
+      const email = this.rankingFieldValues.email.trim().toLowerCase();
+      if (this.rankingPendingConfirmation) {
+        await resendConfirmationCode(email);
+        this.setRankingMessage('Código reenviado. Revisa tu correo.');
+      } else {
+        await signUpWithEmail(email, this.rankingFieldValues.password);
+        this.rankingPendingConfirmation = true;
+        this.activeRankingField = 'code';
+        this.setRankingMessage(
+          'Cuenta creada. Introduce el código de confirmación enviado a tu correo.',
+        );
+      }
+      soundEffects.play('uiConfirm');
+    } catch (error) {
+      this.setRankingMessage(
+        error instanceof Error ? error.message : 'No se pudo completar la operación.',
+        true,
+      );
+      soundEffects.play('uiError');
+    } finally {
+      this.rankingBusy = false;
+      this.refreshRankingAuthUI();
+    }
+  }
+
   private createPanel(
     container: Phaser.GameObjects.Container,
     title: string,
@@ -1083,8 +1657,16 @@ export class MainMenuScene extends Phaser.Scene {
     this.mainContainer.setVisible(view === 'main');
     this.rulesContainer.setVisible(view === 'rules');
     this.controlsContainer.setVisible(view === 'controls');
+    this.rankingContainer.setVisible(view === 'ranking');
+    if (view !== 'ranking') {
+      this.activeRankingField = null;
+      this.redrawRankingFields();
+    }
     this.selectedButton = this.buttonsByView[view][0] ?? null;
     this.refreshButtonStates();
+    if (view === 'ranking') {
+      void this.refreshRankingData();
+    }
   }
 
   private moveSelection(direction: number): void {

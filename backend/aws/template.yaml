@@ -36,6 +36,7 @@ Resources:
         Sourcemap: true
         EntryPoints:
           - turnHandler.ts
+          - rankingHandler.ts
     Properties:
       FunctionName: neo-district-turn
       CodeUri: .
@@ -66,7 +67,123 @@ Resources:
             Path: /turn
             Method: post
 
+  PlayersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: neo-district-players
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: userId
+          AttributeType: S
+        - AttributeName: partition
+          AttributeType: S
+        - AttributeName: score
+          AttributeType: N
+      KeySchema:
+        - AttributeName: userId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: ScoreIndex
+          KeySchema:
+            - AttributeName: partition
+              KeyType: HASH
+            - AttributeName: score
+              KeyType: RANGE
+          Projection:
+            ProjectionType: INCLUDE
+            NonKeyAttributes:
+              - userId
+              - username
+              - districtsOwned
+              - credits
+              - updatedAt
+
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: neo-district-players
+      AutoVerifiedAttributes:
+        - email
+      UsernameAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: neo-district-web
+      ExplicitAuthFlows:
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      PreventUserExistenceErrors: ENABLED
+
+  RankingFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: false
+        Target: es2022
+        Sourcemap: true
+        EntryPoints:
+          - rankingHandler.ts
+    Properties:
+      FunctionName: neo-district-ranking
+      CodeUri: .
+      Handler: rankingHandler.handler
+      Runtime: nodejs20.x
+      Architectures:
+        - arm64
+      Timeout: 20
+      MemorySize: 256
+      Environment:
+        Variables:
+          PLAYERS_TABLE_NAME: !Ref PlayersTable
+          USER_POOL_ID: !Ref UserPool
+          COGNITO_CLIENT_ID: !Ref UserPoolClient
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref PlayersTable
+      Events:
+        RankingApi:
+          Type: Api
+          Properties:
+            Path: /ranking
+            Method: get
+            Cors:
+              AllowOrigin: "'*'"
+              AllowHeaders: "'Authorization,Content-Type'"
+              AllowMethods: "'GET,POST,OPTIONS'"
+        ScoresApi:
+          Type: Api
+          Properties:
+            Path: /scores
+            Method: post
+            Cors:
+              AllowOrigin: "'*'"
+              AllowHeaders: "'Authorization,Content-Type'"
+              AllowMethods: "'GET,POST,OPTIONS'"
+
 Outputs:
+  ApiBaseUrl:
+    Description: Base URL de la API para VITE_AWS_API_URL.
+    Value: !Sub 'https://${ServerlessRestApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/Prod'
+
+  UserPoolId:
+    Description: ID del User Pool de Cognito para VITE_COGNITO_USER_POOL_ID.
+    Value: !Ref UserPool
+
+  UserPoolClientId:
+    Description: ID del App Client para VITE_COGNITO_CLIENT_ID.
+    Value: !Ref UserPoolClient
+
   TurnApiUrl:
     Description: Endpoint POST /turn
     Value: !Sub 'https://${ServerlessRestApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/Prod/turn'
