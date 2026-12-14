@@ -1805,6 +1805,9 @@ export class StreetActionScene extends Phaser.Scene {
       if (prop.water) {
         prop.water.emitting = true;
       }
+      if (frame === 11) {
+        this.disableActionPropBody(prop);
+      }
     }
   }
 
@@ -1946,6 +1949,14 @@ export class StreetActionScene extends Phaser.Scene {
     }
   }
 
+  /** Desactiva solo el cuerpo físico de un prop derribado/roto. */
+  private disableActionPropBody(prop: ActionProp): void {
+    const body = prop.sprite.body as Phaser.Physics.Arcade.StaticBody | null;
+    if (body) {
+      body.enable = false;
+    }
+  }
+
   /** Daño a postes/hidrantes por balas o atropello: cambian de frame/estado. */
   private damageActionProp(target: Phaser.GameObjects.GameObject, damage: number): void {
     const prop = target.getData('actionProp') as ActionProp | undefined;
@@ -1965,6 +1976,7 @@ export class StreetActionScene extends Phaser.Scene {
         if (this.hasActionPropsSheet()) {
           prop.sprite.setFrame(5);
         }
+        this.disableActionPropBody(prop);
         prop.cone?.setVisible(false);
         prop.glow?.setVisible(false);
         if (prop.sparks) prop.sparks.emitting = false;
@@ -1990,6 +2002,9 @@ export class StreetActionScene extends Phaser.Scene {
 
   private startHydrantLeak(prop: ActionProp, broken: boolean): void {
     prop.leaking = true;
+    if (broken) {
+      this.disableActionPropBody(prop);
+    }
     if (this.hasActionPropsSheet()) {
       prop.sprite.setFrame(broken ? 11 : 10);
     }
