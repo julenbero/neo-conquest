@@ -3,7 +3,6 @@ import districtsData from '../data/districts.json';
 import {
   fetchWorldState,
   processFactionTurn,
-  type WorldStateSource,
 } from '../services/awsService';
 import {
   CAMPAIGN_SAVE_KEY,
@@ -353,9 +352,6 @@ export class StrategyScene extends Phaser.Scene {
   private bankruptcyTitle!: Phaser.GameObjects.Text;
   private bankruptcySummary!: Phaser.GameObjects.Text;
   private bankruptcyRestartButton!: ActionButton;
-  private sourceChip!: Phaser.GameObjects.Rectangle;
-  private sourceDot!: Phaser.GameObjects.Arc;
-  private sourceText!: Phaser.GameObjects.Text;
   private incursionResult?: IncursionResult;
   private initialDistricts: District[] = [];
   private intelText!: Phaser.GameObjects.Text;
@@ -687,28 +683,8 @@ export class StrategyScene extends Phaser.Scene {
     this.pointsText = this.createHeaderStat(676, 26, 'PUNTOS', '#fbbf24');
     this.troopsText = this.createHeaderStat(788, 26, 'TROPAS', '#7dd3fc');
 
-    // Indicador del origen del estado del mundo.
-    this.sourceChip = this.add
-      .rectangle(1240, 38, 152, 22, 0xfbbf24, 0.12)
-      .setOrigin(1, 0.5)
-      .setStrokeStyle(1, 0xfbbf24, 0.75)
-      .setDepth(11);
-    this.sourceDot = this.add
-      .circle(1102, 38, 3, 0xfbbf24, 1)
-      .setDepth(12);
-    this.sourceText = this.add
-      .text(1112, 38, 'LOCAL FALLBACK', {
-        fontFamily: FONT_FAMILY,
-        fontSize: '10px',
-        letterSpacing: 1,
-        color: '#fbbf24',
-        fontStyle: 'bold',
-      })
-      .setOrigin(0, 0.5)
-      .setDepth(12);
-
     this.add
-      .text(1240, 56, `${this.mapData.districts.length} SECTORES · ALERTA MÁX ${this.mapData.meta.maxHeatLevel}`, {
+      .text(1240, 46, `${this.mapData.districts.length} SECTORES · ALERTA MÁX ${this.mapData.meta.maxHeatLevel}`, {
         fontFamily: FONT_FAMILY,
         fontSize: '8px',
         letterSpacing: 1,
@@ -716,8 +692,6 @@ export class StrategyScene extends Phaser.Scene {
       })
       .setOrigin(1, 0.5)
       .setDepth(11);
-
-    this.setSourceBadge('LOCAL FALLBACK');
   }
 
   private createHeaderStat(
@@ -743,17 +717,6 @@ export class StrategyScene extends Phaser.Scene {
         color: valueColor,
       })
       .setDepth(11);
-  }
-
-  private setSourceBadge(source: WorldStateSource): void {
-    const isAws = source === 'AWS';
-    const color = isAws ? 0x22c55e : 0xfbbf24;
-
-    this.sourceChip.setFillStyle(color, 0.12).setStrokeStyle(1, color, 0.75);
-    this.sourceDot.setFillStyle(color, 1);
-    this.sourceText
-      .setText(isAws ? 'AWS ONLINE' : 'LOCAL FALLBACK')
-      .setColor(isAws ? '#4ade80' : '#fbbf24');
   }
 
   // ---------------------------------------------------------------------
@@ -2153,7 +2116,7 @@ export class StrategyScene extends Phaser.Scene {
       this.applyDistrictUpdates(result.districts);
       this.reinforcementPoints = REINFORCEMENT_POINTS_PER_TURN;
       this.updatePointsDisplay();
-      this.setIntel(result.intelMessage, result.source);
+      this.setIntel(result.intelMessage);
       this.panelHint
         .setText(
           `Distritos +${incomeBreakdown.districtsIncome.toLocaleString('es-ES')}¢ · Bonificaciones +${incomeBreakdown.bonuses.toLocaleString('es-ES')}¢ · Base facción +${incomeBreakdown.factionBaseIncome}¢ | Total ciclo: +${income.toLocaleString('es-ES')}¢`,
@@ -2176,15 +2139,13 @@ export class StrategyScene extends Phaser.Scene {
   private async syncWorldState(): Promise<void> {
     const result = await fetchWorldState(this.mapData.districts);
 
-    this.setSourceBadge(result.source);
-
     if (result.source !== 'AWS') {
       // El respaldo local equivale al estado ya cargado desde JSON.
       return;
     }
 
     this.applyDistrictUpdates(result.districts);
-    this.setIntel(result.intelMessage, result.source);
+    this.setIntel(result.intelMessage);
   }
 
   /** Aplica los distritos devueltos por el servicio conservando identidad. */
@@ -2216,14 +2177,9 @@ export class StrategyScene extends Phaser.Scene {
     this.updatePointsDisplay();
   }
 
-  /** Muestra el origen (AWS o local) y el resumen del turno rival. */
-  private setIntel(message: string, source: WorldStateSource): void {
-    const tag = source === 'AWS' ? 'AWS' : 'LOCAL FALLBACK';
-
-    this.setSourceBadge(source);
-    this.intelText
-      .setText(`[${tag}] ${message}`)
-      .setColor(source === 'AWS' ? '#34d399' : '#fbbf24');
+  /** Muestra el resumen del turno rival sin exponer detalles técnicos. */
+  private setIntel(message: string): void {
+    this.intelText.setText(message).setColor('#94a3b8');
   }
 
   private createButton(
