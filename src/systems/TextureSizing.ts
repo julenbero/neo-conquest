@@ -22,8 +22,8 @@ const RUNNER_BODY_RADIUS = 11;
 /** Tamaño nativo de las texturas procedurales de reserva. */
 const FALLBACK_CHARACTER_SIZE = 48;
 
-/** Anchura visible de los vehículos en píxeles de mundo. */
-const VEHICLE_VISIBLE_WIDTH = 80;
+/** Longitud visible de los vehículos en píxeles de mundo. */
+const VEHICLE_VISIBLE_LENGTH = 80;
 
 
 
@@ -217,10 +217,12 @@ export function applyVehicleSpriteSize(
     return;
   }
 
-  // Escala proporcional a la relación natural de la vista: todas las vistas
-  // alcanzan ~80 px de ancho, sin deformarse (la altura resultante
-  // refleja la proporción natural de cada vista).
-  const scale = VEHICLE_VISIBLE_WIDTH / bounds.width;
+  // Escala por la dimensión larga de la caja visible: en las vistas
+  // laterales (E/O) es el ancho y en las frontales/traseras (N/S) es la
+  // altura. Normalizar solo por el ancho sobredimensionaba N/S, porque
+  // allí el ancho es el lado corto del vehículo.
+  const scale =
+    VEHICLE_VISIBLE_LENGTH / Math.max(bounds.width, bounds.height);
   sprite.setOrigin(
     (bounds.x + bounds.width / 2) / width,
     (bounds.y + bounds.height / 2) / height,
