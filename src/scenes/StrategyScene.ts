@@ -419,10 +419,12 @@ export class StrategyScene extends Phaser.Scene {
       'assets/images/district_illustrations.png',
       { frameWidth: 537, frameHeight: 504 },
     );
-    this.load.spritesheet('rewards', 'assets/images/rewards_grid.png', {
-      frameWidth: 448,
-      frameHeight: 378,
-    });
+    if (!this.textures.exists('rewards')) {
+      this.load.spritesheet('rewards', 'assets/images/rewards_grid.png', {
+        frameWidth: 448,
+        frameHeight: 378,
+      });
+    }
   }
 
   create(): void {

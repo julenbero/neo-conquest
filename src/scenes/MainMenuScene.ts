@@ -9,6 +9,11 @@ import {
 import { fetchWorldState } from '../services/awsService';
 import { soundEffects } from '../systems/SoundEffectSystem';
 import {
+  DISTRICT_PICKUP_TEXTURE_KEYS,
+  TextureGenerator,
+  getGridSpriteBounds,
+} from '../systems/TextureGenerator';
+import {
   clearRankingSession,
   confirmSignUp,
   fetchRanking,
@@ -97,28 +102,6 @@ const CONTROL_SECTIONS: ControlSection[] = [
   },
 ];
 
-const RULES_TEXT = `OBJETIVO
-Conquista los 15 distritos de Neo-Andes para Syndicate Zero. Cada sector aporta ingresos y puntuación global.
-MAPA ESTRATÉGICO
-• Haz clic en un distrito para ver propietario, tropas [XX], fortaleza y amenaza.
-• REFORZAR: +1 tropa en un distrito propio por 1 punto de acción.
-• INCURSIONAR: ataque automático; cuesta 1 punto y créditos según fortaleza y amenaza.
-• TURN CYCLE: paga ingresos, repone puntos y mueve a las facciones rivales.
-MODO ACCIÓN
-LAUNCH RAID despliega a tu escuadrón en un distrito rival. Elimina a todos los hostiles para conquistarlo; si caen los 4 runners, la misión fracasa.
-RECOMPENSAS DE DISTRITO
-• Dinero: de 100 a 1800¢ según el icono recogido en la calle.
-• Escudo +50 · Vida +35 · Energía: +35 escudo y +12 vida.
-• Rifle: cambia tu arma. Munición: cargador completo y +15 escudo.
-• Control remoto: entra directamente al blindado.
-• Reaparecen en otro punto; el control remoto, al salir del vehículo.
-RECOMPENSAS GLOBALES
-• Al conquistar un distrito obtienes 2–4 recompensas, créditos extra y la Insignia de Conquista.
-• Al reclamarlas, los créditos se suman a tu saldo y los ítems quedan en tu inventario persistente.
-• Puntuación: distritos×1000 + créditos + guarniciones×25 + fortificaciones×100.
-• Con sesión AWS tu puntuación se publica en el RANKING; como invitado, no.
-ECONOMÍA
-Si tus créditos bajan del mínimo operativo y no puedes recuperarte, entrarás en bancarrota y tendrás que reiniciar la campaña.`;
 
 export class MainMenuScene extends Phaser.Scene {
   private mainContainer!: Phaser.GameObjects.Container;
@@ -261,6 +244,15 @@ export class MainMenuScene extends Phaser.Scene {
 
   preload(): void {
     this.load.image('menu_bg_city', 'assets/images/menu_bg_city.png');
+    this.load.spritesheet(
+      'district_pickups',
+      'assets/images/district_pickups_grid.png',
+      { frameWidth: 448, frameHeight: 756 },
+    );
+    this.load.spritesheet('rewards', 'assets/images/rewards_grid.png', {
+      frameWidth: 448,
+      frameHeight: 378,
+    });
   }
 
   create(): void {
@@ -953,21 +945,135 @@ export class MainMenuScene extends Phaser.Scene {
       this.rulesContainer,
       'REGLAS DEL JUEGO',
       'Campaña por turnos + incursiones en tiempo real',
+      { x: 80, y: 32, width: 1120, height: 656 },
+    );
+    TextureGenerator.ensureDistrictPickupTextures(this);
+
+    const heading = (text: string, x: number, y: number): void => {
+      const label = this.add
+        .text(x, y, text, {
+          fontFamily: FONT_FAMILY,
+          fontSize: '13px',
+          fontStyle: 'bold',
+          letterSpacing: 2,
+          color: '#22d3ee',
+        })
+        .setOrigin(0, 0.5);
+      this.rulesContainer.add(label);
+    };
+    const bodyText = (
+      text: string,
+      x: number,
+      y: number,
+      width: number,
+      size = '13px',
+      color = '#dbeafe',
+    ): Phaser.GameObjects.Text => {
+      const label = this.add
+        .text(x, y, text, {
+          fontFamily: FONT_FAMILY,
+          fontSize: size,
+          color,
+          wordWrap: { width },
+          lineSpacing: 2,
+        })
+        .setOrigin(0, 0);
+      this.rulesContainer.add(label);
+      return label;
+    };
+
+    heading('OBJETIVO', 120, 132);
+    bodyText(
+      'Conquista los 15 distritos de Neo-Andes para Syndicate Zero. Cada sector aporta ingresos y puntuación global.',
+      120,
+      150,
+      1040,
+      '13px',
     );
 
-    const body = this.add.text(232, 172, RULES_TEXT, {
-      fontFamily: FONT_FAMILY,
-      fontSize: '12px',
-      color: '#dbeafe',
-      wordWrap: { width: 816 },
-      lineSpacing: 1,
-    });
+    heading('MAPA ESTRATÉGICO', 120, 186);
+    bodyText(
+      '• Haz clic en un distrito para ver propietario, tropas [XX], fortaleza y amenaza.\n• REFORZAR: +1 tropa en un distrito propio por 1 punto de acción.\n• INCURSIONAR: ataque automático; cuesta 1 punto y créditos según fortaleza y amenaza.\n• TURN CYCLE: paga ingresos, repone puntos y mueve a las facciones rivales.',
+      120,
+      204,
+      1040,
+    );
 
-    this.rulesContainer.add(body);
+    heading('MODO ACCIÓN', 120, 282);
+    bodyText(
+      'LAUNCH RAID despliega a tu escuadrón en un distrito rival. Elimina a todos los hostiles para conquistarlo; si caen los 4 runners, la misión fracasa.',
+      120,
+      300,
+      1040,
+    );
+
+    heading('RECOMPENSAS DE DISTRITO', 120, 346);
+    heading('RECOMPENSAS GLOBALES', 660, 346);
+    const districtRows: Array<{ frame: number; text: string }> = [
+      { frame: 5, text: 'Dinero: de 100 a 1800¢ según el icono' },
+      { frame: 6, text: 'Escudo: +50 para el runner activo' },
+      { frame: 7, text: 'Vida: +35 de salud' },
+      { frame: 11, text: 'Energía: +35 escudo y +12 vida' },
+      { frame: 9, text: 'Rifle: cambia tu arma al instante' },
+      { frame: 8, text: 'Control remoto: entra al blindado' },
+    ];
+    districtRows.forEach((row, index) => {
+      this.createRulesRewardRow(
+        row.text,
+        120,
+        376 + index * 30,
+        () => this.createDistrictPickupIcon(row.frame, 138, 376 + index * 30),
+      );
+    });
+    bodyText(
+      'Munición: cargador completo y +15 escudo.',
+      120,
+      558,
+      500,
+      '11px',
+      '#94a3b8',
+    );
+
+    const globalRows: Array<{ frame: number; text: string }> = [
+      { frame: 1, text: 'Al conquistar: 2–4 recompensas y créditos extra' },
+      { frame: 23, text: 'Insignia de Conquista en cada distrito tomado' },
+      { frame: 22, text: 'Al reclamar: saldo e inventario persistente' },
+    ];
+    globalRows.forEach((row, index) => {
+      this.createRulesRewardRow(
+        row.text,
+        660,
+        376 + index * 30,
+        () => this.createRewardIcon(row.frame, 678, 376 + index * 30),
+      );
+    });
+    bodyText(
+      'Puntuación: distritos×1000 + créditos + guarniciones×25 + fortificaciones×100.',
+      660,
+      466,
+      500,
+      '12px',
+    );
+    bodyText(
+      'Con sesión AWS se publica en el RANKING; como invitado, no.',
+      660,
+      498,
+      500,
+      '12px',
+    );
+
+    heading('ECONOMÍA', 120, 590);
+    bodyText(
+      'Si tus créditos bajan del mínimo operativo y no puedes recuperarte, entrarás en bancarrota y tendrás que reiniciar la campaña.',
+      120,
+      608,
+      1040,
+    );
+
     this.createButton(
       this.rulesContainer,
       DESIGN_WIDTH / 2,
-      610,
+      650,
       300,
       44,
       'VOLVER',
@@ -977,6 +1083,58 @@ export class MainMenuScene extends Phaser.Scene {
       'rules',
       '13px',
     );
+  }
+
+  private createRulesRewardRow(
+    text: string,
+    x: number,
+    y: number,
+    createIcon: () => Phaser.GameObjects.Image,
+  ): void {
+    const icon = createIcon();
+    const label = this.add
+      .text(x + 46, y, text, {
+        fontFamily: FONT_FAMILY,
+        fontSize: '12px',
+        color: '#dbeafe',
+        wordWrap: { width: 470 },
+        lineSpacing: 1,
+      })
+      .setOrigin(0, 0.5);
+    this.rulesContainer.add([icon, label]);
+  }
+
+  private createDistrictPickupIcon(
+    frame: number,
+    x: number,
+    y: number,
+  ): Phaser.GameObjects.Image {
+    const extractedKey = DISTRICT_PICKUP_TEXTURE_KEYS[frame]!;
+    const bounds = getGridSpriteBounds(extractedKey);
+    if (bounds && this.textures.exists(extractedKey)) {
+      const scale = Math.min(34 / bounds.width, 34 / bounds.height);
+      const icon = this.add
+        .image(x, y, extractedKey)
+        .setOrigin(
+          (bounds.x + bounds.width / 2) / 448,
+          (bounds.y + bounds.height / 2) / 756,
+        );
+      icon.setDisplaySize(448 * scale, 756 * scale);
+      return icon;
+    }
+    return this.add
+      .image(x, y, 'district_pickups', frame)
+      .setDisplaySize(25, 42);
+  }
+
+  private createRewardIcon(
+    frame: number,
+    x: number,
+    y: number,
+  ): Phaser.GameObjects.Image {
+    return this.add
+      .image(x, y, 'rewards', frame)
+      .setDisplaySize(42, 35);
   }
 
   private createControlsPanel(): void {
@@ -1600,6 +1758,12 @@ export class MainMenuScene extends Phaser.Scene {
     container: Phaser.GameObjects.Container,
     title: string,
     subtitle: string,
+    rect: { x: number; y: number; width: number; height: number } = {
+      x: 170,
+      y: 64,
+      width: 940,
+      height: 592,
+    },
   ): Phaser.GameObjects.Graphics {
     const backdrop = this.add
       .rectangle(DESIGN_WIDTH / 2, DESIGN_HEIGHT / 2, DESIGN_WIDTH, DESIGN_HEIGHT, 0x020617, 0.74)
@@ -1608,14 +1772,20 @@ export class MainMenuScene extends Phaser.Scene {
 
     const panel = this.add.graphics();
     panel.fillStyle(0x081120, 0.98);
-    panel.fillRoundedRect(170, 64, 940, 592, 18);
+    panel.fillRoundedRect(rect.x, rect.y, rect.width, rect.height, 18);
     panel.lineStyle(2, 0x22d3ee, 0.9);
-    panel.strokeRoundedRect(170, 64, 940, 592, 18);
+    panel.strokeRoundedRect(rect.x, rect.y, rect.width, rect.height, 18);
     panel.lineStyle(1, 0xff2bd6, 0.45);
-    panel.strokeRoundedRect(178, 72, 924, 576, 15);
+    panel.strokeRoundedRect(
+      rect.x + 8,
+      rect.y + 8,
+      rect.width - 16,
+      rect.height - 16,
+      15,
+    );
 
     const titleText = this.add
-      .text(DESIGN_WIDTH / 2, 108, title, {
+      .text(DESIGN_WIDTH / 2, rect.y + 44, title, {
         fontFamily: FONT_FAMILY,
         fontSize: '30px',
         fontStyle: 'bold',
@@ -1626,7 +1796,7 @@ export class MainMenuScene extends Phaser.Scene {
     titleText.setShadow(0, 0, '#22d3ee', 10, true, true);
 
     const subtitleText = this.add
-      .text(DESIGN_WIDTH / 2, 140, subtitle, {
+      .text(DESIGN_WIDTH / 2, rect.y + 76, subtitle, {
         fontFamily: FONT_FAMILY,
         fontSize: '13px',
         letterSpacing: 1,

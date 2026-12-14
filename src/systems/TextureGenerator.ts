@@ -1130,6 +1130,15 @@ const RUNNER_STYLES: RunnerStyle[] = [
 ];
 
 export class TextureGenerator {
+  /** Extrae los 12 pickups de calle con fondo recortado, si la hoja está cargada. */
+  static ensureDistrictPickupTextures(scene: Phaser.Scene): void {
+    TextureGenerator.extractSpriteGrid(
+      scene,
+      'district_pickups',
+      DISTRICT_PICKUP_REGIONS,
+    );
+  }
+
   /** Genera todas las texturas que falten en la escena. */
   static generateAll(scene: Phaser.Scene): void {
     // Primero las rejillas: si existen, sus recortes ocupan las claves de
