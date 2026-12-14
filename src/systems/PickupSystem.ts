@@ -2,7 +2,10 @@ import Phaser from 'phaser';
 import type { PlayerController } from './PlayerController';
 import type { WeaponSystem } from './WeaponSystem';
 import type { VehicleSystem } from './VehicleSystem';
-import { DISTRICT_PICKUP_TEXTURE_KEYS } from './TextureGenerator';
+import {
+  DISTRICT_PICKUP_TEXTURE_KEYS,
+  getGridSpriteBounds,
+} from './TextureGenerator';
 import { soundEffects } from './SoundEffectSystem';
 
 export type PickupType =
@@ -264,8 +267,7 @@ export class PickupSystem {
         useExtracted ? extractedKey : 'district_pickups',
         useExtracted ? undefined : frame,
       );
-      sprite.setOrigin(0.5, 0.8);
-      sprite.setDisplaySize(54, 46);
+      this.applyPickupSpriteSize(sprite, frame);
       sprite.setDepth(position.y + 2);
 
       const glow = this.scene.add
@@ -383,6 +385,41 @@ export class PickupSystem {
     }
   }
 
+  /**
+   * Escala cada icono por su caja visible real (sin deformar la celda
+   * completa 448×756) y ajusta el cuerpo estático a esa caja visible.
+   */
+  private applyPickupSpriteSize(
+    sprite: Phaser.Types.Physics.Arcade.ImageWithStaticBody,
+    frame: number,
+  ): void {
+    const frameWidth = 448;
+    const frameHeight = 756;
+    const extractedKey = DISTRICT_PICKUP_TEXTURE_KEYS[frame]!;
+    const bounds = this.scene.textures.exists(extractedKey)
+      ? getGridSpriteBounds(extractedKey)
+      : undefined;
+
+    if (bounds) {
+      const scale = Math.min(56 / bounds.width, 42 / bounds.height);
+      sprite.setOrigin(
+        (bounds.x + bounds.width / 2) / frameWidth,
+        (bounds.y + bounds.height) / frameHeight,
+      );
+      sprite.setDisplaySize(frameWidth * scale, frameHeight * scale);
+      const body =
+        sprite.body as Phaser.Physics.Arcade.StaticBody | null;
+      if (body) {
+        body.setSize(bounds.width, bounds.height, false);
+        body.setOffset(bounds.x, bounds.y);
+      }
+      return;
+    }
+
+    sprite.setOrigin(0.5, 0.8);
+    sprite.setDisplaySize(25, 42);
+  }
+
   private respawnPickup(pickup: PickupEntity): void {
     const position = this.findPickupPosition();
     if (pickup.type === 'weapon') {
@@ -399,10 +436,9 @@ export class PickupSystem {
     } else {
       pickup.sprite.setTexture('district_pickups', pickup.frame);
     }
-    pickup.sprite.setDisplaySize(54, 46);
+    this.applyPickupSpriteSize(pickup.sprite, pickup.frame);
     pickup.glow.setFillStyle(PICKUP_GLOW_COLORS[pickup.type], 0.22);
     pickup.sprite.setPosition(position.x, position.y);
-    pickup.sprite.refreshBody();
     pickup.sprite.setVisible(true);
     pickup.sprite.setDepth(position.y + 2);
     pickup.glow.setPosition(position.x, position.y + 3);
