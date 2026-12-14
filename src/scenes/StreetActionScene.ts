@@ -369,6 +369,8 @@ export class StreetActionScene extends Phaser.Scene {
   private movementDebugText!: Phaser.GameObjects.Text;
   private activeRunnerBeam: Phaser.GameObjects.Graphics | null = null;
   private activeRunnerBeamStartedAt = 0;
+  private activeRunnerBaseScaleX = 0;
+  private activeRunnerBaseScaleY = 0;
   private sceneTitleText!: Phaser.GameObjects.Text;
   private sceneSubtitleText!: Phaser.GameObjects.Text;
   private buildingTexturePool: string[] = [];
@@ -689,7 +691,6 @@ export class StreetActionScene extends Phaser.Scene {
 
     // Tras la física del frame, ajusta el Y-sorting con la posición final.
     const syncDepths = (): void => {
-      this.applyActiveRunnerDropOffset();
       this.player.setDepth(this.player.y);
       this.vehicleSystem.sprite.setDepth(this.vehicleSystem.sprite.y);
       this.enemyAiSystem.syncDepths();
@@ -747,90 +748,87 @@ export class StreetActionScene extends Phaser.Scene {
     this.startActiveRunnerBeam();
   }
 
-  /** (Re)dispara el haz sobre el runner activo actual. */
+  /** (Re)dispara la teletransportación sobre el runner activo actual. */
   private startActiveRunnerBeam(): void {
     if (!this.activeRunnerBeam) {
       this.activeRunnerBeam = this.add.graphics().setDepth(6000);
+    }
+    // Captura la escala base solo fuera de una teletransportación previa.
+    const age = this.time.now - this.activeRunnerBeamStartedAt;
+    if (this.player && age >= 600) {
+      this.activeRunnerBaseScaleX = this.player.scaleX;
+      this.activeRunnerBaseScaleY = this.player.scaleY;
     }
     this.activeRunnerBeamStartedAt = this.time.now;
     this.activeRunnerBeam.setVisible(true);
     this.updateActiveRunnerBeam(this.time.now);
   }
 
-  /** Desplazamiento vertical del descenso en tubo (0 = ya en el suelo). */
-  private activeRunnerDropOffset(): number {
-    const age = this.time.now - this.activeRunnerBeamStartedAt;
-    const duration = 900;
-    if (age < 0 || age >= duration) {
-      return 0;
-    }
-    const progress = age / duration;
-    const eased = 1 - Math.pow(1 - progress, 3);
-    return 170 * (1 - eased);
-  }
-
-  /** Aplica el offset de caída tras la física, sin mover el cuerpo. */
-  private applyActiveRunnerDropOffset(): void {
-    if (this.vehicleSystem?.isDriving) {
-      return;
-    }
-    const offset = this.activeRunnerDropOffset();
-    if (offset > 0) {
-      this.player.setY(this.player.y - offset);
-    }
-  }
-
   /**
-   * Dibuja el tubo de luz desde el cielo: el personaje desciende por él,
-   * parpadea 3 segundos tras aterrizar y luego se apaga por completo.
+   * Teletransporta visualmente al runner (materialización con escala/alfa)
+   * y lo deja encerrado en un tubo semitransparente verde-azuláceo que lo
+   * sigue. El tubo parpadea durante los primeros segundos y luego queda
+   * como una cápsula sutil permanente.
    */
   private updateActiveRunnerBeam(time: number): void {
     const beam = this.activeRunnerBeam;
     if (!beam || !this.player) {
       return;
     }
-
-    const age = Math.max(0, time - this.activeRunnerBeamStartedAt);
-    if (age >= 3900) {
-      beam.clear();
-      beam.setVisible(false);
-      return;
-    }
     beam.setVisible(true);
 
-    const target = this.vehicleSystem?.isDriving
-      ? this.vehicleSystem.sprite
-      : this.player;
+    const driving = this.vehicleSystem?.isDriving ?? false;
+    const target = driving ? this.vehicleSystem.sprite : this.player;
     const x = target.x;
     const groundY = target.y + 8;
-    const apexY = groundY - 280;
+    const tubeTopY = groundY - (driving ? 190 : 165);
+    const tubeHalfWidth = driving ? 62 : 34;
+    const age = Math.max(0, time - this.activeRunnerBeamStartedAt);
+
+    // Materialización (solo a pie): escala/alfa desde el flash de llegada.
+    if (!driving && this.activeRunnerBaseScaleX > 0) {
+      const progress = Phaser.Math.Clamp(age / 600, 0, 1);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      if (progress < 1) {
+        this.player.setScale(
+          this.activeRunnerBaseScaleX * (0.55 + 0.45 * eased),
+          this.activeRunnerBaseScaleY * (0.7 + 0.3 * eased),
+        );
+        this.player.setAlpha(0.35 + 0.65 * eased);
+      } else {
+        this.player.setScale(this.activeRunnerBaseScaleX, this.activeRunnerBaseScaleY);
+        this.player.setAlpha(1);
+      }
+    }
+
     const pulse = 0.92 + Math.sin(time / 150) * 0.08;
-    // Al aterrizar (900 ms) el haz parpadea durante 3 s antes de apagarse.
-    const blink =
-      age < 900 ? 1 : Math.sin((age - 900) / 110) > 0 ? 1 : 0.06;
-    const intensity = blink * pulse;
+    let intensity: number;
+    if (age < 600) {
+      intensity = 1;
+    } else if (age < 3600) {
+      intensity = Math.sin((age - 600) / 110) > 0 ? 1 : 0.12;
+    } else {
+      intensity = 0.42;
+    }
+    intensity *= pulse;
 
     beam.clear();
 
-    // Boca del tubo en lo alto.
-    beam.fillStyle(0x0b2b33, 0.85 * intensity);
-    beam.fillEllipse(x, apexY, 96, 30);
-    beam.lineStyle(3, 0x4ef2d8, 0.85 * intensity);
-    beam.strokeEllipse(x, apexY, 96, 30);
-    beam.lineStyle(2, 0xa8fff3, 0.5 * intensity);
-    beam.strokeEllipse(x, apexY, 68, 20);
+    // Relleno translúcido de la cápsula (laterales del tubo).
+    beam.fillStyle(0x4ef2d8, 0.1 * intensity);
+    beam.fillRect(x - tubeHalfWidth, tubeTopY, tubeHalfWidth * 2, groundY - tubeTopY);
 
-    // Cono del haz desde la boca hasta el suelo.
+    // Cono interior desde la boca superior al resplandor del suelo.
     const layers = [
-      { halfWidth: 54, color: 0x38f8e8, alpha: 0.07 },
-      { halfWidth: 38, color: 0x4ef2d8, alpha: 0.13 },
-      { halfWidth: 21, color: 0xa8fff3, alpha: 0.24 },
+      { halfWidth: tubeHalfWidth + 14, color: 0x38f8e8, alpha: 0.06 },
+      { halfWidth: tubeHalfWidth * 0.72, color: 0x4ef2d8, alpha: 0.11 },
+      { halfWidth: tubeHalfWidth * 0.38, color: 0xa8fff3, alpha: 0.2 },
     ];
     for (const layer of layers) {
       beam.fillStyle(layer.color, layer.alpha * intensity);
       beam.fillTriangle(
         x,
-        apexY + 8,
+        tubeTopY + 8,
         x - layer.halfWidth,
         groundY,
         x + layer.halfWidth,
@@ -838,14 +836,21 @@ export class StreetActionScene extends Phaser.Scene {
       );
     }
 
-    // Resplandor en el punto de aterrizaje.
+    // Paredes y aros superior/inferior del tubo.
+    beam.lineStyle(2, 0x4ef2d8, 0.75 * intensity);
+    beam.lineBetween(x - tubeHalfWidth, tubeTopY, x - tubeHalfWidth, groundY);
+    beam.lineBetween(x + tubeHalfWidth, tubeTopY, x + tubeHalfWidth, groundY);
+    beam.strokeEllipse(x, tubeTopY, tubeHalfWidth * 2, 22);
+    beam.strokeEllipse(x, groundY, tubeHalfWidth * 2, 22);
+    beam.lineStyle(1.5, 0xa8fff3, 0.45 * intensity);
+    beam.strokeEllipse(x, tubeTopY, tubeHalfWidth * 1.5, 15);
+
+    // Resplandor en el suelo bajo los pies.
     const ringPulse = 1 + Math.sin(time / 200) * 0.06;
-    beam.fillStyle(0x4ef2d8, 0.32 * intensity);
-    beam.fillEllipse(x, groundY, 92 * ringPulse, 34 * ringPulse);
-    beam.lineStyle(2, 0x38f8e8, 0.8 * intensity);
-    beam.strokeEllipse(x, groundY, 92 * ringPulse, 34 * ringPulse);
-    beam.fillStyle(0xa8fff3, 0.6 * intensity);
-    beam.fillEllipse(x, groundY, 26, 10);
+    beam.fillStyle(0x4ef2d8, 0.3 * intensity);
+    beam.fillEllipse(x, groundY, tubeHalfWidth * 2.5 * ringPulse, 30 * ringPulse);
+    beam.lineStyle(2, 0x38f8e8, 0.75 * intensity);
+    beam.strokeEllipse(x, groundY, tubeHalfWidth * 2.5 * ringPulse, 30 * ringPulse);
   }
 
   /** Muestra en pantalla qué teclas de movimiento se están pulsando. */
