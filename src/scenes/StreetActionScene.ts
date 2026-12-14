@@ -367,6 +367,8 @@ export class StreetActionScene extends Phaser.Scene {
   private resolutionNotice!: Phaser.GameObjects.Text;
   private resolutionNoticeBack!: Phaser.GameObjects.Rectangle;
   private movementDebugText!: Phaser.GameObjects.Text;
+  private activeRunnerBeam: Phaser.GameObjects.Graphics | null = null;
+  private activeRunnerBeamStartedAt = 0;
   private sceneTitleText!: Phaser.GameObjects.Text;
   private sceneSubtitleText!: Phaser.GameObjects.Text;
   private buildingTexturePool: string[] = [];
@@ -672,6 +674,8 @@ export class StreetActionScene extends Phaser.Scene {
     this.scale.on(Phaser.Scale.Events.RESIZE, this.handleResize);
     this.handleResize(this.scale.gameSize);
 
+    this.createActiveRunnerBeam();
+
     const handleDamage = (event: CombatDamageEvent): void => {
       this.spawnDamageText(event);
     };
@@ -699,6 +703,8 @@ export class StreetActionScene extends Phaser.Scene {
       this.events.off(Phaser.Scenes.Events.POST_UPDATE, syncDepths);
       this.scale.off(Phaser.Scale.Events.RESIZE, this.handleResize);
       this.saveSquadSnapshot();
+      this.activeRunnerBeam?.destroy();
+      this.activeRunnerBeam = null;
       this.hud.destroy();
     });
   }
@@ -724,10 +730,80 @@ export class StreetActionScene extends Phaser.Scene {
     this.pickupSystem?.update(_time);
     this.updateActionProps(_time);
     this.helicopterSystem?.update(_time, delta);
+    this.updateActiveRunnerBeam(_time);
     this.updateBuildingFireEffects(_time);
     this.updateHud();
     this.checkIncursionResolution();
     this.updateMovementDebug();
+  }
+
+  /** Crea (una sola vez) el gráfico reutilizable del haz de localización. */
+  private createActiveRunnerBeam(): void {
+    if (this.activeRunnerBeam) {
+      return;
+    }
+    this.activeRunnerBeam = this.add.graphics().setDepth(6000);
+    this.startActiveRunnerBeam();
+  }
+
+  /** (Re)dispara el haz sobre el runner activo actual. */
+  private startActiveRunnerBeam(): void {
+    if (!this.activeRunnerBeam) {
+      this.activeRunnerBeam = this.add.graphics().setDepth(6000);
+    }
+    this.activeRunnerBeamStartedAt = this.time.now;
+    this.activeRunnerBeam.setVisible(true);
+    this.updateActiveRunnerBeam(this.time.now);
+  }
+
+  /**
+   * Dibuja el cono de luz verde-azul desde el cielo hasta el personaje
+   * activo (o el vehículo si está conduciendo), con pulso y desvanecimiento
+   * a un marcador sutil tras unos dos segundos.
+   */
+  private updateActiveRunnerBeam(time: number): void {
+    const beam = this.activeRunnerBeam;
+    if (!beam || !this.player) {
+      return;
+    }
+
+    const target = this.vehicleSystem?.isDriving
+      ? this.vehicleSystem.sprite
+      : this.player;
+    const x = target.x;
+    const groundY = target.y + 8;
+    const apexY = groundY - 280;
+    const age = Math.max(0, time - this.activeRunnerBeamStartedAt);
+    const fade =
+      age < 2000 ? Phaser.Math.Linear(1, 0.55, age / 2000) : 0.38;
+    const pulse = 0.9 + Math.sin(time / 170) * 0.1;
+    const intensity = fade * pulse;
+
+    beam.clear();
+    const layers = [
+      { halfWidth: 54, color: 0x38f8e8, alpha: 0.06 },
+      { halfWidth: 38, color: 0x4ef2d8, alpha: 0.11 },
+      { halfWidth: 21, color: 0xa8fff3, alpha: 0.2 },
+    ];
+    for (const layer of layers) {
+      beam.fillStyle(layer.color, layer.alpha * intensity);
+      beam.fillTriangle(
+        x,
+        apexY,
+        x - layer.halfWidth,
+        groundY,
+        x + layer.halfWidth,
+        groundY,
+      );
+    }
+
+    const ringPulse = 1 + Math.sin(time / 240) * 0.06;
+    beam.fillStyle(0x4ef2d8, 0.3 * intensity);
+    beam.fillEllipse(x, groundY, 92 * ringPulse, 34 * ringPulse);
+    beam.lineStyle(2, 0x38f8e8, 0.75 * intensity);
+    beam.strokeEllipse(x, groundY, 92 * ringPulse, 34 * ringPulse);
+    beam.fillStyle(0xa8fff3, 0.55 * intensity);
+    beam.fillEllipse(x, groundY, 26, 10);
   }
 
   /** Muestra en pantalla qué teclas de movimiento se están pulsando. */
@@ -782,6 +858,7 @@ export class StreetActionScene extends Phaser.Scene {
     if (this.player.activateNextAliveRunner()) {
       this.weaponSystem.equipWeapon(this.player.activeProfile.weaponId);
       this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
+      this.startActiveRunnerBeam();
     }
   }
 
@@ -963,6 +1040,7 @@ export class StreetActionScene extends Phaser.Scene {
     }
 
     this.weaponSystem.equipWeapon(this.player.activeProfile.weaponId);
+    this.startActiveRunnerBeam();
   }
 
   /** Teclas Space y Q para activar la habilidad del runner activo. */
