@@ -371,7 +371,7 @@ export class StreetActionScene extends Phaser.Scene {
   private activeRunnerBeamStartedAt = 0;
   private activeRunnerBaseScaleX = 0;
   private activeRunnerBaseScaleY = 0;
-  private activeRunnerTubeSuppressed = false;
+  private activeRunnerEffectDurationMs = 1050;
   private sceneTitleText!: Phaser.GameObjects.Text;
   private sceneSubtitleText!: Phaser.GameObjects.Text;
   private buildingTexturePool: string[] = [];
@@ -740,7 +740,7 @@ export class StreetActionScene extends Phaser.Scene {
     this.updateMovementDebug();
   }
 
-  /** Crea (una sola vez) el gráfico reutilizable del haz de localización. */
+  /** Crea (una sola vez) el gráfico reutilizable del efecto de teletransportación. */
   private createActiveRunnerBeam(): void {
     if (this.activeRunnerBeam) {
       return;
@@ -749,17 +749,17 @@ export class StreetActionScene extends Phaser.Scene {
     this.startActiveRunnerBeam();
   }
 
-  /** Dispara teletransportación + tubo (solo al entrar al distrito). */
+  /** Dispara la teletransportación de entrada al distrito (4 s, sin tubo ni haz). */
   private startActiveRunnerBeam(): void {
     this.beginActiveRunnerEffect(true);
   }
 
-  /** Dispara materialización + teletransportación, sin tubo, al cambiar de runner. */
+  /** Dispara materialización + teletransportación breve al cambiar de runner. */
   private startActiveRunnerTeleport(): void {
     this.beginActiveRunnerEffect(false);
   }
 
-  private beginActiveRunnerEffect(showTube: boolean): void {
+  private beginActiveRunnerEffect(districtEntry: boolean): void {
     if (!this.activeRunnerBeam) {
       this.activeRunnerBeam = this.add.graphics().setDepth(6000);
     }
@@ -769,16 +769,15 @@ export class StreetActionScene extends Phaser.Scene {
       this.activeRunnerBaseScaleX = this.player.scaleX;
       this.activeRunnerBaseScaleY = this.player.scaleY;
     }
-    this.activeRunnerTubeSuppressed = !showTube;
+    this.activeRunnerEffectDurationMs = districtEntry ? 4000 : 1050;
     this.activeRunnerBeamStartedAt = this.time.now;
-    this.activeRunnerBeam.setVisible(showTube);
+    this.activeRunnerBeam.setVisible(true);
     this.updateActiveRunnerBeam(this.time.now);
   }
 
   /**
-   * Teletransporta visualmente al runner dentro de un tubo de luz
-   * verde-azuláceo: destello de materialización, parpadeo durante 3 s
-   * tras aparecer y apagado completo (el tubo no es permanente).
+   * Materializa al runner con destello, ondas y chispas de teletransportación.
+   * Sin tubo ni haz de luz: 1,05 s al cambiar de runner y 4 s al entrar.
    */
   private updateActiveRunnerBeam(time: number): void {
     const beam = this.activeRunnerBeam;
@@ -787,7 +786,7 @@ export class StreetActionScene extends Phaser.Scene {
     }
 
     const age = Math.max(0, time - this.activeRunnerBeamStartedAt);
-    if (age >= 3900) {
+    if (age >= this.activeRunnerEffectDurationMs) {
       beam.clear();
       beam.setVisible(false);
       if (!this.vehicleSystem?.isDriving && this.activeRunnerBaseScaleX > 0) {
@@ -802,11 +801,6 @@ export class StreetActionScene extends Phaser.Scene {
     const target = driving ? this.vehicleSystem.sprite : this.player;
     const x = target.x;
     const groundY = target.y + 8;
-    // Tubo ceñido al tamaño del personaje/vehículo, no una columna alta.
-    const tubeHeight = driving ? 74 : 52;
-    const tubeTopY = groundY - tubeHeight;
-    const tubeHalfWidth = driving ? 58 : 24;
-
     // Materialización: aparece desde un núcleo pequeño hasta su escala real.
     if (!driving && this.activeRunnerBaseScaleX > 0) {
       const progress = Phaser.Math.Clamp(age / 900, 0, 1);
@@ -823,114 +817,61 @@ export class StreetActionScene extends Phaser.Scene {
       }
     }
 
-    if (this.activeRunnerTubeSuppressed) {
-      this.drawSwitchTeleportEffect(beam, x, groundY, age, driving);
-      return;
-    }
-
-    const pulse = 0.92 + Math.sin(time / 150) * 0.08;
-    let intensity: number;
-    if (age < 900) {
-      intensity = 1;
-    } else {
-      intensity = Math.sin((age - 900) / 110) > 0 ? 1 : 0.06;
-    }
-    intensity *= pulse;
-
-    beam.clear();
-
-    // Onda expansiva de teletransportación en el suelo.
-    if (age < 750) {
-      const waveProgress = age / 750;
-      for (let i = 0; i < 2; i += 1) {
-        const wave = Phaser.Math.Clamp(waveProgress - i * 0.18, 0, 1);
-        beam.lineStyle(2.5, 0xa8fff3, (1 - wave) * 0.85 * intensity);
-        beam.strokeEllipse(
-          x,
-          groundY,
-          30 + wave * 150,
-          12 + wave * 54,
-        );
-      }
-    }
-
-    // Relleno translúcido de la cápsula (laterales del tubo).
-    beam.fillStyle(0x4ef2d8, 0.1 * intensity);
-    beam.fillRect(x - tubeHalfWidth, tubeTopY, tubeHalfWidth * 2, groundY - tubeTopY);
-
-    // Cono interior desde la boca superior al resplandor del suelo.
-    const layers = [
-      { halfWidth: tubeHalfWidth + 14, color: 0x38f8e8, alpha: 0.06 },
-      { halfWidth: tubeHalfWidth * 0.72, color: 0x4ef2d8, alpha: 0.11 },
-      { halfWidth: tubeHalfWidth * 0.38, color: 0xa8fff3, alpha: 0.2 },
-    ];
-    for (const layer of layers) {
-      beam.fillStyle(layer.color, layer.alpha * intensity);
-      beam.fillTriangle(
-        x,
-        tubeTopY + 8,
-        x - layer.halfWidth,
-        groundY,
-        x + layer.halfWidth,
-        groundY,
-      );
-    }
-
-    // Paredes y aros superior/inferior del tubo.
-    beam.lineStyle(2, 0x4ef2d8, 0.75 * intensity);
-    beam.lineBetween(x - tubeHalfWidth, tubeTopY, x - tubeHalfWidth, groundY);
-    beam.lineBetween(x + tubeHalfWidth, tubeTopY, x + tubeHalfWidth, groundY);
-    beam.strokeEllipse(x, tubeTopY, tubeHalfWidth * 2, 14);
-    beam.strokeEllipse(x, groundY, tubeHalfWidth * 2, 22);
-    beam.lineStyle(1.5, 0xa8fff3, 0.45 * intensity);
-    beam.strokeEllipse(x, tubeTopY, tubeHalfWidth * 1.5, 10);
-
-    // Resplandor en el suelo bajo los pies.
-    const ringPulse = 1 + Math.sin(time / 200) * 0.06;
-    beam.fillStyle(0x4ef2d8, 0.3 * intensity);
-    beam.fillEllipse(x, groundY, tubeHalfWidth * 2.2 * ringPulse, 18 * ringPulse);
-    beam.lineStyle(2, 0x38f8e8, 0.75 * intensity);
-    beam.strokeEllipse(x, groundY, tubeHalfWidth * 2.2 * ringPulse, 18 * ringPulse);
+    this.drawTeleportEffect(
+      beam,
+      x,
+      groundY,
+      age,
+      driving,
+      this.activeRunnerEffectDurationMs,
+    );
   }
 
-  /** Teletransportación visible al cambiar de runner: destello, ondas y chispas. */
-  private drawSwitchTeleportEffect(
+  /** Teletransportación visible: destello, ondas y chispas, sin tubo ni haz. */
+  private drawTeleportEffect(
     beam: Phaser.GameObjects.Graphics,
     x: number,
     groundY: number,
     age: number,
     driving: boolean,
+    durationMs: number,
   ): void {
     beam.clear();
-    if (driving || age >= 1050) {
+    if (driving || age >= durationMs) {
       beam.setVisible(false);
       return;
     }
     beam.setVisible(true);
 
+    const fadeStart = Math.max(0, durationMs - 300);
+    const fade =
+      age < fadeStart ? 1 : Phaser.Math.Linear(1, 0, (age - fadeStart) / 300);
+    // La entrada larga repite ciclos cortos; el cambio usa un solo ciclo.
+    const cycleAge = durationMs > 1500 ? age % 950 : age;
+
     // Destello inicial bajo los pies del runner materializado.
     if (age < 280) {
       const flash = 1 - age / 280;
-      beam.fillStyle(0xa8fff3, 0.34 * flash);
+      beam.fillStyle(0xa8fff3, 0.34 * flash * fade);
       beam.fillEllipse(x, groundY, 92, 26);
-      beam.fillStyle(0xffffff, 0.18 * flash);
+      beam.fillStyle(0xffffff, 0.18 * flash * fade);
       beam.fillEllipse(x, groundY, 48, 14);
     }
 
     // Ondas expansivas escalonadas de la teletransportación.
     for (let index = 0; index < 3; index += 1) {
-      const wave = Phaser.Math.Clamp((age - index * 130) / 720, 0, 1);
+      const wave = Phaser.Math.Clamp((cycleAge - index * 130) / 720, 0, 1);
       if (wave <= 0 || wave >= 1) {
         continue;
       }
-      beam.lineStyle(2.5, index === 1 ? 0x38f8e8 : 0xa8fff3, (1 - wave) * 0.9);
+      beam.lineStyle(2.5, index === 1 ? 0x38f8e8 : 0xa8fff3, (1 - wave) * 0.9 * fade);
       beam.strokeEllipse(x, groundY, 34 + wave * 142, 12 + wave * 50);
     }
 
     // Chispas deterministas que suben alrededor del personaje.
     for (let index = 0; index < 26; index += 1) {
       const delay = (index % 7) * 55;
-      const progress = Phaser.Math.Clamp((age - delay) / 680, 0, 1);
+      const progress = Phaser.Math.Clamp((cycleAge - delay) / 680, 0, 1);
       if (progress <= 0 || progress >= 1) {
         continue;
       }
@@ -945,7 +886,7 @@ export class StreetActionScene extends Phaser.Scene {
       const sparkY = groundY - progress * (24 + (index % 6) * 9) - (index % 3) * 3;
       beam.fillStyle(
         index % 3 === 0 ? 0xa8fff3 : 0x38f8e8,
-        (1 - progress) * 0.9,
+        (1 - progress) * 0.9 * fade,
       );
       beam.fillEllipse(
         sparkX,
