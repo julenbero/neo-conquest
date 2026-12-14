@@ -491,6 +491,7 @@ export class StreetActionScene extends Phaser.Scene {
     this.registerRunnerKeys();
     this.registerAbilityKeys();
     this.physics.add.collider(this.player, this.buildings);
+    this.physics.add.collider(this.player, this.actionPropTargets);
     this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
 
     // El pool de balas y los edificios ya existen: registramos el collider aquí.
@@ -607,12 +608,17 @@ export class StreetActionScene extends Phaser.Scene {
     );
 
     this.physics.add.collider(this.enemyAiSystem.enemyGroup, parkedPolice);
+    this.physics.add.collider(
+      this.enemyAiSystem.enemyGroup,
+      this.actionPropTargets,
+    );
 
     // Civiles y animales asustados que deambulan/huyen por el distrito.
     this.crowdSystem = new CrowdSystem(this, {
       player: this.player,
       vehicleSystem: this.vehicleSystem,
       buildings: this.buildings,
+      extraColliders: this.actionPropTargets,
       getFireEffects: () => this.buildingFireEffects,
       findOpenPosition: (preferred, margin) =>
         this.findOpenWorldPosition(preferred, margin),
@@ -1710,6 +1716,7 @@ export class StreetActionScene extends Phaser.Scene {
 
   private createLampProp(x: number, y: number, frame: number): void {
     const sprite = this.addActionPropSprite(x, y, frame, 72, PROP_TEXTURE_KEYS.farola);
+    this.setActionPropBodySize(sprite, 18, 56);
     const cone = this.add.graphics().setDepth(y - 2);
     cone.fillStyle(0xffd166, 0.1);
     cone.fillTriangle(x, y - 52, x - 36, y + 3, x + 36, y + 3);
@@ -1769,6 +1776,7 @@ export class StreetActionScene extends Phaser.Scene {
 
   private createHydrantProp(x: number, y: number, frame: number): void {
     const sprite = this.addActionPropSprite(x, y, frame, 54, PROP_TEXTURE_KEYS.hidrante);
+    this.setActionPropBodySize(sprite, 30, 40);
     const water = this.add
       .particles(x, y - 20, SMOKE_PARTICLE_TEXTURE_KEY, {
         speedX: { min: -95, max: 95 },
@@ -1855,6 +1863,10 @@ export class StreetActionScene extends Phaser.Scene {
     // y civiles; el semáforo (18) queda sin colisión en la esquina.
     if (frame >= 19 && frame <= 23 && this.hasActionPropsSheet()) {
       this.buildings.add(sprite);
+    }
+    if (frame === 18 && this.hasActionPropsSheet()) {
+      this.setActionPropBodySize(sprite, 18, 54);
+      this.actionPropTargets.add(sprite);
     }
     this.actionProps.push(prop);
 
@@ -2030,6 +2042,19 @@ export class StreetActionScene extends Phaser.Scene {
           Math.PI / 2,
         );
       }
+    }
+  }
+
+  /** Ajusta el cuerpo estático de un prop a su parte sólida visible. */
+  private setActionPropBodySize(
+    sprite: Phaser.GameObjects.Image,
+    width: number,
+    height: number,
+  ): void {
+    const body = sprite.body as Phaser.Physics.Arcade.StaticBody | null;
+    if (body) {
+      body.setSize(width, height, true);
+      body.updateCenter();
     }
   }
 

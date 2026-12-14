@@ -37,6 +37,8 @@ export interface CrowdSystemOptions {
   player: PlayerController;
   vehicleSystem: VehicleSystem;
   buildings: Phaser.Physics.Arcade.StaticGroup;
+  /** Grupo opcional adicional (p. ej. postes/hidrantes) con el que también colisionan. */
+  extraColliders?: Phaser.Physics.Arcade.StaticGroup;
   getFireEffects?: () => readonly CrowdFireEffectPoint[];
   findOpenPosition?: (
     preferred: { x: number; y: number },
@@ -231,6 +233,13 @@ export class CrowdSystem {
       options.buildings,
       this.handleBuildingCollision,
     );
+    if (options.extraColliders) {
+      scene.physics.add.collider(
+        this.group,
+        options.extraColliders,
+        this.handleBuildingCollision,
+      );
+    }
 
     scene.events.on(PLAYER_FIRED_EVENT, this.handlePlayerFired);
     scene.events.on(COMBAT_DAMAGE_EVENT, this.handleCombatDamage);
