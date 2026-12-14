@@ -19,6 +19,10 @@ import { preloadExternalSprites } from '../systems/TextureGenerator';
 /** Marco exterior del teatro de operaciones. */
 const MAP_FRAME = { x: 40, y: 96, width: 832, height: 524 };
 
+/** Diseño fijo de referencia que la cámara escala para llenar el viewport. */
+const DESIGN_WIDTH = 1280;
+const DESIGN_HEIGHT = 720;
+
 /** Límites donde se recortan los territorios (interior del marco). */
 const MAP_BOUNDS = { left: 48, top: 104, right: 864, bottom: 612 };
 
@@ -389,6 +393,23 @@ export class StrategyScene extends Phaser.Scene {
   private factionTurnPending = false;
   private lastAction = 'inicio de campaña';
 
+  private readonly handleResize = (gameSize: Phaser.Structs.Size): void => {
+    this.applyResponsiveCamera(gameSize.width, gameSize.height);
+  };
+
+  /** Escala y centra el diseño fijo 1280×720 en el viewport actual. */
+  private applyResponsiveCamera(width: number, height: number): void {
+    const camera = this.cameras.main;
+    const zoom = Phaser.Math.Clamp(
+      Math.min(width / DESIGN_WIDTH, height / DESIGN_HEIGHT),
+      0.6,
+      2,
+    );
+    camera.setBackgroundColor(0x04070f);
+    camera.setZoom(zoom);
+    camera.centerOn(DESIGN_WIDTH / 2, DESIGN_HEIGHT / 2);
+  }
+
   constructor() {
     super({ key: 'StrategyScene' });
   }
@@ -432,6 +453,12 @@ export class StrategyScene extends Phaser.Scene {
     for (const district of this.mapData.districts) {
       this.districtsById.set(district.id, district);
     }
+
+    this.scale.on(Phaser.Scale.Events.RESIZE, this.handleResize);
+    this.applyResponsiveCamera(this.scale.width, this.scale.height);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.scale.off(Phaser.Scale.Events.RESIZE, this.handleResize);
+    });
 
     // Copia intacta para poder reiniciar la campaña.
     this.initialDistricts = INITIAL_DISTRICTS;

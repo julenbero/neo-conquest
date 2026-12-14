@@ -359,6 +359,9 @@ export class StreetActionScene extends Phaser.Scene {
     const camera = this.cameras.main;
     camera.setBounds(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
     camera.setViewport(0, 0, width, height);
+    // Encuadre estable: el alto visible ronda los 720px de mundo (con
+    // límites), para que los sprites no se encojan en pantallas anchas.
+    camera.setZoom(Phaser.Math.Clamp(Math.min(width / 1280, height / 720), 0.8, 1.5));
 
     const focus = this.vehicleSystem?.isDriving
       ? this.vehicleSystem.sprite

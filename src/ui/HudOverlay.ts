@@ -6,8 +6,6 @@
  * internas coinciden con la resolución de diseño.
  */
 
-const HUD_WIDTH = 1280;
-const HUD_HEIGHT = 720;
 const STYLE_ID = 'ndc-hud-style';
 
 /** Celdas de las barras segmentadas de HP y escudo. */
@@ -89,9 +87,8 @@ function injectStyles(): void {
       position: fixed;
       left: 0;
       top: 0;
-      width: ${HUD_WIDTH}px;
-      height: ${HUD_HEIGHT}px;
-      transform-origin: 0 0;
+      width: 100%;
+      height: 100%;
       pointer-events: none;
       z-index: 20;
       color: #e2e8f0;
@@ -1007,18 +1004,14 @@ export class HudOverlay {
     this.syncPosition();
   }
 
-  /** Alinea, centra y escala el HUD (diseño 1280×720) dentro del canvas. */
+  /** El HUD ocupa exactamente el canvas; sus paneles se anclan a los bordes. */
   private syncPosition = (): void => {
     const rect = this.canvas.getBoundingClientRect();
-    const scale =
-      rect.width > 0 && rect.height > 0
-        ? Math.min(rect.width / HUD_WIDTH, rect.height / HUD_HEIGHT)
-        : 1;
-    const width = HUD_WIDTH * scale;
-    const height = HUD_HEIGHT * scale;
 
-    this.root.style.left = `${rect.left + (rect.width - width) / 2}px`;
-    this.root.style.top = `${rect.top + (rect.height - height) / 2}px`;
-    this.root.style.transform = `scale(${scale})`;
+    this.root.style.left = `${rect.left}px`;
+    this.root.style.top = `${rect.top}px`;
+    this.root.style.width = `${rect.width}px`;
+    this.root.style.height = `${rect.height}px`;
+    this.root.style.transform = 'none';
   };
 }
