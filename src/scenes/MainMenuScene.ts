@@ -2,6 +2,11 @@ import Phaser from 'phaser';
 
 const DESIGN_WIDTH = 1280;
 const DESIGN_HEIGHT = 720;
+const BACKGROUND_SIZE = 3200;
+const BACKGROUND_LEFT = DESIGN_WIDTH / 2 - BACKGROUND_SIZE / 2;
+const BACKGROUND_RIGHT = DESIGN_WIDTH / 2 + BACKGROUND_SIZE / 2;
+const BACKGROUND_TOP = DESIGN_HEIGHT / 2 - BACKGROUND_SIZE / 2;
+const BACKGROUND_BOTTOM = DESIGN_HEIGHT / 2 + BACKGROUND_SIZE / 2;
 const FONT_FAMILY = 'monospace';
 
 type MenuView = 'main' | 'rules' | 'controls';
@@ -162,34 +167,42 @@ export class MainMenuScene extends Phaser.Scene {
   private drawBackground(): void {
     const background = this.add.graphics().setDepth(0);
     background.fillStyle(0x04070f, 1);
-    background.fillRect(0, 0, DESIGN_WIDTH, DESIGN_HEIGHT);
+    background.fillRect(
+      BACKGROUND_LEFT,
+      BACKGROUND_TOP,
+      BACKGROUND_SIZE,
+      BACKGROUND_SIZE,
+    );
 
+    // Halos simétricos alrededor del centro de diseño (640, 360).
     background.fillStyle(0x0e7490, 0.07);
-    background.fillCircle(640, 245, 320);
-    background.fillStyle(0xff2bd6, 0.035);
-    background.fillCircle(1100, 150, 240);
+    background.fillCircle(DESIGN_WIDTH / 2, 245, 330);
+    background.fillStyle(0xff2bd6, 0.03);
+    background.fillCircle(250, 150, 215);
+    background.fillCircle(DESIGN_WIDTH - 250, 150, 215);
 
     background.lineStyle(1, 0x22d3ee, 0.05);
-    for (let x = 0; x <= DESIGN_WIDTH; x += 32) {
-      background.lineBetween(x, 0, x, DESIGN_HEIGHT);
+    for (let x = BACKGROUND_LEFT; x <= BACKGROUND_RIGHT; x += 32) {
+      background.lineBetween(x, BACKGROUND_TOP, x, BACKGROUND_BOTTOM);
     }
-    for (let y = 0; y <= DESIGN_HEIGHT; y += 32) {
-      background.lineBetween(0, y, DESIGN_WIDTH, y);
+    for (let y = BACKGROUND_TOP; y <= BACKGROUND_BOTTOM; y += 32) {
+      background.lineBetween(BACKGROUND_LEFT, y, BACKGROUND_RIGHT, y);
     }
     background.lineStyle(1, 0x22d3ee, 0.09);
-    for (let x = 0; x <= DESIGN_WIDTH; x += 160) {
-      background.lineBetween(x, 0, x, DESIGN_HEIGHT);
+    for (let x = BACKGROUND_LEFT; x <= BACKGROUND_RIGHT; x += 160) {
+      background.lineBetween(x, BACKGROUND_TOP, x, BACKGROUND_BOTTOM);
     }
-    for (let y = 0; y <= DESIGN_HEIGHT; y += 160) {
-      background.lineBetween(0, y, DESIGN_WIDTH, y);
+    for (let y = BACKGROUND_TOP; y <= BACKGROUND_BOTTOM; y += 160) {
+      background.lineBetween(BACKGROUND_LEFT, y, BACKGROUND_RIGHT, y);
     }
 
-    // Silueta urbana determinista con ventanas iluminadas.
-    let buildingX = -16;
+    // Silueta urbana determinista extendida simétricamente por ambos lados.
+    let buildingX = BACKGROUND_LEFT - 16;
     const heights = [92, 148, 112, 184, 126, 160, 104, 196, 138, 118, 172, 98, 150, 128, 186, 112];
-    for (let index = 0; index < heights.length; index += 1) {
+    let index = 0;
+    while (buildingX < BACKGROUND_RIGHT + 16) {
       const width = 68 + ((index * 37) % 52);
-      const height = heights[index]!;
+      const height = heights[index % heights.length]!;
       const top = 622 - height;
       background.fillStyle(0x071120, 0.96);
       background.fillRect(buildingX, top, width, height);
@@ -207,18 +220,21 @@ export class MainMenuScene extends Phaser.Scene {
         }
       }
       buildingX += width + 12;
+      index += 1;
     }
 
     background.lineStyle(2, 0x22d3ee, 0.5);
-    background.lineBetween(0, 622, DESIGN_WIDTH, 622);
+    background.lineBetween(BACKGROUND_LEFT, 622, BACKGROUND_RIGHT, 622);
     background.fillStyle(0x020617, 0.62);
-    background.fillRect(0, 622, DESIGN_WIDTH, DESIGN_HEIGHT - 622);
+    background.fillRect(BACKGROUND_LEFT, 622, BACKGROUND_SIZE, BACKGROUND_BOTTOM - 622);
 
     for (let index = 0; index < 26; index += 1) {
       const star = this.add
         .circle(
-          40 + ((index * 173) % 1200),
-          28 + ((index * 97) % 300),
+          DESIGN_WIDTH / 2 +
+            (((index * 173) % BACKGROUND_SIZE) - BACKGROUND_SIZE / 2),
+          DESIGN_HEIGHT / 2 +
+            (((index * 97) % BACKGROUND_SIZE) - BACKGROUND_SIZE / 2) * 0.35,
           index % 3 === 0 ? 2 : 1.2,
           index % 4 === 0 ? 0xa8fff3 : 0x7dd3fc,
           0.45,
@@ -235,7 +251,7 @@ export class MainMenuScene extends Phaser.Scene {
     }
 
     const scanline = this.add
-      .rectangle(DESIGN_WIDTH / 2, 70, DESIGN_WIDTH, 2, 0x22d3ee, 0.09)
+      .rectangle(DESIGN_WIDTH / 2, 70, BACKGROUND_SIZE, 2, 0x22d3ee, 0.09)
       .setDepth(2)
       .setBlendMode(Phaser.BlendModes.ADD);
     this.tweens.add({
