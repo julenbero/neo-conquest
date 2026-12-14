@@ -1848,8 +1848,8 @@ export class StreetActionScene extends Phaser.Scene {
     const prop: ActionProp = {
       sprite,
       kind: 'decor',
-      hp: 9999,
-      maxHp: 9999,
+      hp: frame === 21 ? 40 : 9999,
+      maxHp: frame === 21 ? 40 : 9999,
       frame,
       leaking: false,
       activeFire: false,
@@ -1861,8 +1861,12 @@ export class StreetActionScene extends Phaser.Scene {
     // Caja eléctrica, contenedor, barrera y generador: sólidos sobre la acera.
     // Entran en el grupo de edificios para colisionar con jugador, enemigos
     // y civiles; el semáforo (18) queda sin colisión en la esquina.
-    if (frame >= 19 && frame <= 23 && this.hasActionPropsSheet()) {
+    if (frame >= 19 && frame <= 23 && frame !== 21 && this.hasActionPropsSheet()) {
       this.buildings.add(sprite);
+    }
+    if (frame === 21 && this.hasActionPropsSheet()) {
+      // Destructible: objetivo de balas/vehículo; al romperse pierde el cuerpo.
+      this.actionPropTargets.add(sprite);
     }
     if (frame === 18 && this.hasActionPropsSheet()) {
       this.setActionPropBodySize(sprite, 18, 54);
@@ -2096,6 +2100,16 @@ export class StreetActionScene extends Phaser.Scene {
         }
         prop.sparksUntil = now + 2500;
         if (prop.sparks) prop.sparks.emitting = true;
+      }
+      return;
+    }
+
+    if (prop.kind === 'decor' && prop.frame === 21) {
+      if (prop.hp <= 0) {
+        prop.sprite.setTint(0x64748b);
+        prop.sprite.setAlpha(0.55);
+        prop.sprite.setScale(prop.sprite.scaleX, prop.sprite.scaleY * 0.55);
+        this.disableActionPropBody(prop);
       }
       return;
     }
