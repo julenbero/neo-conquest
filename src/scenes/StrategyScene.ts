@@ -79,6 +79,9 @@ interface DistrictView {
   territory: Phaser.GameObjects.Graphics;
   outline: Phaser.GameObjects.Graphics;
   emblem: Phaser.GameObjects.Graphics;
+  illustration: Phaser.GameObjects.Image;
+  illustrationGlow: Phaser.GameObjects.Graphics;
+  illustrationBaseScale: number;
   code: Phaser.GameObjects.Text;
   troops: Phaser.GameObjects.Text;
   name: Phaser.GameObjects.Text;
@@ -389,6 +392,7 @@ export class StrategyScene extends Phaser.Scene {
   private selectionOutline!: Phaser.GameObjects.Graphics;
   private selectedId: string | null = null;
 
+  private panelIllustration!: Phaser.GameObjects.Image;
   private panelName!: Phaser.GameObjects.Text;
   private panelOwnerChip!: Phaser.GameObjects.Rectangle;
   private panelOwner!: Phaser.GameObjects.Text;
@@ -467,6 +471,11 @@ export class StrategyScene extends Phaser.Scene {
    */
   preload(): void {
     preloadExternalSprites(this);
+    this.load.spritesheet(
+      'district_illustrations',
+      'assets/sprites/district_illustrations.png',
+      { frameWidth: 537, frameHeight: 504 },
+    );
   }
 
   create(): void {
@@ -874,12 +883,40 @@ export class StrategyScene extends Phaser.Scene {
         points.flatMap((point) => [point.x, point.y]),
       );
 
-      const territory = this.add.graphics().setDepth(3);
+      const territory = this.add.graphics().setDepth(0);
       const outline = this.add
         .graphics()
         .setDepth(5)
         .setBlendMode(Phaser.BlendModes.ADD);
       const emblem = this.add.graphics().setDepth(7);
+
+      const centroidX =
+        points.reduce((sum, point) => sum + point.x, 0) / points.length;
+      const centroidY =
+        points.reduce((sum, point) => sum + point.y, 0) / points.length;
+      const bboxWidth = Math.max(...points.map((point) => point.x)) - Math.min(...points.map((point) => point.x));
+      const bboxHeight = Math.max(...points.map((point) => point.y)) - Math.min(...points.map((point) => point.y));
+      const sectorFrame = Phaser.Math.Clamp(this.getSectorNumber(district) - 1, 0, 14);
+      const hasIllustration =
+        this.textures.exists('district_illustrations') &&
+        this.textures.get('district_illustrations').has(String(sectorFrame));
+      const illustrationGlow = this.add.graphics().setDepth(1);
+      const illustration = this.add
+        .image(centroidX, centroidY - 6, 'district_illustrations', sectorFrame)
+        .setDepth(1)
+        .setAlpha(hasIllustration ? 0.65 : 0)
+        .setVisible(hasIllustration);
+      let illustrationBaseScale = 0;
+      if (hasIllustration) {
+        const frame = this.textures.get('district_illustrations').get(String(sectorFrame));
+        illustrationBaseScale = Math.min(
+          84 / frame.width,
+          (bboxHeight * 0.58) / frame.height,
+          (bboxWidth * 0.62) / frame.width,
+          0.35,
+        );
+        illustration.setScale(illustrationBaseScale);
+      }
 
       const code = this.add
         .text(center.x, center.y - 42, this.shortCode(district), {
@@ -930,6 +967,9 @@ export class StrategyScene extends Phaser.Scene {
         territory,
         outline,
         emblem,
+        illustration,
+        illustrationGlow,
+        illustrationBaseScale,
         code,
         troops,
         name,
@@ -971,6 +1011,22 @@ export class StrategyScene extends Phaser.Scene {
     graphics.fillPoints(view.points, true);
 
     this.drawTerritoryStreets(graphics, view);
+
+    const highlighted = selected || view.hovered;
+    view.illustration
+      .setAlpha(highlighted ? 0.9 : 0.65)
+      .setScale(view.illustrationBaseScale * (highlighted ? 1.08 : 1));
+    view.illustrationGlow.clear();
+    view.illustrationGlow.fillStyle(
+      view.color,
+      selected ? 0.3 : view.hovered ? 0.2 : 0.07,
+    );
+    view.illustrationGlow.fillEllipse(
+      view.illustration.x,
+      view.illustration.y,
+      view.illustration.displayWidth * 1.3,
+      view.illustration.displayHeight * 1.3,
+    );
 
     const outline = view.outline;
     outline.clear();
@@ -1304,8 +1360,19 @@ export class StrategyScene extends Phaser.Scene {
       })
       .setDepth(21);
 
+    this.panelIllustration = this.add
+      .image(x + contentWidth / 2, DETAIL_PANEL.y + 24, 'district_illustrations', 0)
+      .setOrigin(0.5, 0)
+      .setDepth(21);
+    if (this.textures.exists('district_illustrations')) {
+      this.panelIllustration.setCrop(0, 177, 537, 150);
+      this.panelIllustration.setDisplaySize(200, 56);
+    } else {
+      this.panelIllustration.setVisible(false);
+    }
+
     this.panelName = this.add
-      .text(x, DETAIL_PANEL.y + 28, '', {
+      .text(x, DETAIL_PANEL.y + 86, '', {
         fontFamily: FONT_FAMILY,
         fontSize: '15px',
         color: '#e2e8f0',
@@ -1314,7 +1381,7 @@ export class StrategyScene extends Phaser.Scene {
       })
       .setDepth(21);
 
-    const chipY = DETAIL_PANEL.y + 80;
+    const chipY = DETAIL_PANEL.y + 114;
     this.panelOwnerChip = this.add
       .rectangle(x, chipY, contentWidth, 22, 0x22d3ee, 0.14)
       .setOrigin(0, 0.5)
@@ -1329,8 +1396,8 @@ export class StrategyScene extends Phaser.Scene {
       .setOrigin(0, 0.5)
       .setDepth(22);
 
-    const statTop = DETAIL_PANEL.y + 108;
-    const rowGap = 23;
+    const statTop = DETAIL_PANEL.y + 142;
+    const rowGap = 20;
     const valueX = x + 118;
 
     this.createStatLabel(x, statTop, 'TROPAS');
@@ -1381,7 +1448,7 @@ export class StrategyScene extends Phaser.Scene {
       .setDepth(22);
 
     // Bloque del comandante.
-    const commanderY = DETAIL_PANEL.y + 252;
+    const commanderY = DETAIL_PANEL.y + 260;
     this.add
       .rectangle(x, commanderY, contentWidth, 1, 0x1e293b, 1)
       .setOrigin(0, 0.5)
@@ -1414,7 +1481,7 @@ export class StrategyScene extends Phaser.Scene {
       .setDepth(21);
 
     // Bloque del bonus de facción.
-    const bonusY = DETAIL_PANEL.y + 312;
+    const bonusY = DETAIL_PANEL.y + 336;
     this.add
       .rectangle(x, bonusY, contentWidth, 1, 0x1e293b, 1)
       .setOrigin(0, 0.5)
@@ -1565,6 +1632,16 @@ export class StrategyScene extends Phaser.Scene {
     const faction = this.getFaction(district.owner);
     const color = toColor(faction.color);
     const threat = this.getThreatLevel(district);
+
+    if (this.textures.exists('district_illustrations')) {
+      const frameIndex = Phaser.Math.Clamp(this.getSectorNumber(district) - 1, 0, 14);
+      this.panelIllustration.setFrame(frameIndex);
+      this.panelIllustration.setCrop(0, 177, 537, 150);
+      this.panelIllustration.setDisplaySize(200, 56);
+      this.panelIllustration.setVisible(true);
+    } else {
+      this.panelIllustration.setVisible(false);
+    }
 
     this.panelName.setText(district.name);
     this.panelOwnerChip
@@ -2355,11 +2432,15 @@ export class StrategyScene extends Phaser.Scene {
     );
   }
 
-  private shortCode(district: District): string {
+  private getSectorNumber(district: District): number {
     const sectorMatch = /Sector\s*(\d+)/i.exec(district.name);
     const idMatch = /^d(\d+)_/i.exec(district.id);
-    const number = sectorMatch?.[1] ?? idMatch?.[1];
-    return number ? `S${number.padStart(2, '0')}` : district.id.slice(0, 2).toUpperCase();
+    const parsed = Number.parseInt(sectorMatch?.[1] ?? idMatch?.[1] ?? '1', 10);
+    return Number.isFinite(parsed) ? parsed : 1;
+  }
+
+  private shortCode(district: District): string {
+    return `S${String(this.getSectorNumber(district)).padStart(2, '0')}`;
   }
 
   private shortCodeById(id: string): string {
