@@ -781,8 +781,8 @@ export class StreetActionScene extends Phaser.Scene {
   }
 
   /**
-   * Dibuja el tubo de luz desde el cielo: el personaje desciende por él y,
-   * al tocar el suelo, el haz se apaga por completo.
+   * Dibuja el tubo de luz desde el cielo: el personaje desciende por él,
+   * parpadea 3 segundos tras aterrizar y luego se apaga por completo.
    */
   private updateActiveRunnerBeam(time: number): void {
     const beam = this.activeRunnerBeam;
@@ -791,7 +791,7 @@ export class StreetActionScene extends Phaser.Scene {
     }
 
     const age = Math.max(0, time - this.activeRunnerBeamStartedAt);
-    if (age >= 1400) {
+    if (age >= 3900) {
       beam.clear();
       beam.setVisible(false);
       return;
@@ -804,10 +804,11 @@ export class StreetActionScene extends Phaser.Scene {
     const x = target.x;
     const groundY = target.y + 8;
     const apexY = groundY - 280;
-    const fade =
-      age < 900 ? 1 : Phaser.Math.Linear(1, 0, (age - 900) / 500);
     const pulse = 0.92 + Math.sin(time / 150) * 0.08;
-    const intensity = fade * pulse;
+    // Al aterrizar (900 ms) el haz parpadea durante 3 s antes de apagarse.
+    const blink =
+      age < 900 ? 1 : Math.sin((age - 900) / 110) > 0 ? 1 : 0.06;
+    const intensity = blink * pulse;
 
     beam.clear();
 
