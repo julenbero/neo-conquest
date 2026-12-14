@@ -565,7 +565,7 @@ export class MainMenuScene extends Phaser.Scene {
     const subtitle = this.add
       .text(
         DESIGN_WIDTH / 2,
-        266,
+        262,
         'Conquista los 15 distritos de Neo-Andes compaginando estrategia por turnos e incursiones de acción en tiempo real.',
         {
           fontFamily: FONT_SANS,
@@ -584,7 +584,7 @@ export class MainMenuScene extends Phaser.Scene {
       this.registry.get(CREDITS_REGISTRY_KEY) !== undefined ||
       this.registry.get(SQUAD_SNAPSHOT_KEY) !== undefined;
     divider.setVisible(!hasSave);
-    let nextButtonY = hasSave ? 352 : 376;
+    let nextButtonY = hasSave ? 360 : 376;
 
     if (hasSave) {
       const ownedDistricts = savedCampaign
@@ -595,7 +595,7 @@ export class MainMenuScene extends Phaser.Scene {
       const saveStatus = this.add
         .text(
           DESIGN_WIDTH / 2,
-          312,
+          318,
           savedCampaign
             ? `PROGRESO DETECTADO · ${savedCampaign.credits.toLocaleString('es-ES')}¢ · ${ownedDistricts}/15 DISTRITOS`
             : 'PROGRESO DETECTADO EN ESTA SESIÓN',
