@@ -158,7 +158,7 @@ export class RewardModal {
     this.container.add(panel);
 
     const title = this.scene.add
-      .text(640, 150, '¡DISTRITO CONQUISTADO!', {
+      .text(640, 142, '¡DISTRITO CONQUISTADO!', {
         fontFamily: "Arial, 'Segoe UI', sans-serif",
         fontSize: '30px',
         fontStyle: 'bold',
@@ -168,7 +168,7 @@ export class RewardModal {
       .setOrigin(0.5);
     title.setShadow(0, 0, '#22d3ee', 10, true, true);
     const subtitle = this.scene.add
-      .text(640, 186, '// RECOMPENSAS DE INCURSIÓN', {
+      .text(640, 176, '// RECOMPENSAS DE INCURSIÓN', {
         fontFamily: 'monospace',
         fontSize: '14px',
         fontStyle: 'bold',
@@ -179,7 +179,7 @@ export class RewardModal {
     const districtLine = this.scene.add
       .text(
         640,
-        214,
+        202,
         `Sindicato Zero ha tomado el control de ${this.options.districtName}`,
         {
           fontFamily: "Arial, 'Segoe UI', sans-serif",
@@ -201,7 +201,7 @@ export class RewardModal {
     }
     if (progressText) {
       const progress = this.scene.add
-        .text(640, 240, progressText, {
+        .text(640, 228, progressText, {
           fontFamily: 'monospace',
           fontSize: '11px',
           color: '#4ef2d8',
@@ -221,7 +221,7 @@ export class RewardModal {
     let cardX = 640 - totalWidth / 2 + cardWidth / 2;
 
     this.options.rewards.forEach((reward, index) => {
-      const card = this.createRewardCard(reward, cardX, 330, cardWidth, cardHeight);
+      const card = this.createRewardCard(reward, cardX, 344, cardWidth, cardHeight);
       this.cardContainers.push(card);
       cardX += cardWidth + gap;
       void index;
@@ -231,7 +231,7 @@ export class RewardModal {
     this.drawClaimButton(false);
 
     const buttonHitArea = this.scene.add
-      .rectangle(640, 556, 330, 48, 0x000000, 0)
+      .rectangle(640, 532, 330, 48, 0x000000, 0)
       .setInteractive({ useHandCursor: true });
     buttonHitArea.on('pointerover', () => this.drawClaimButton(true));
     buttonHitArea.on('pointerout', () => this.drawClaimButton(false));
@@ -239,7 +239,7 @@ export class RewardModal {
     this.container.add(buttonHitArea);
 
     const buttonLabel = this.scene.add
-      .text(640, 556, '[ RECLAMAR BOTÍN ]', {
+      .text(640, 532, '[ RECLAMAR BOTÍN ]', {
         fontFamily: "Arial, 'Segoe UI', sans-serif",
         fontSize: '15px',
         fontStyle: 'bold',
@@ -324,7 +324,7 @@ export class RewardModal {
 
   private drawClaimButton(hovered: boolean): void {
     const points = this.beveledPoints(330, 48, 14).map(
-      (point) => new Phaser.Math.Vector2(point.x + 640, point.y + 556),
+      (point) => new Phaser.Math.Vector2(point.x + 640, point.y + 532),
     );
     this.buttonGraphics.clear();
     this.buttonGraphics.fillStyle(0xff2bd6, hovered ? 0.3 : 0.16);
