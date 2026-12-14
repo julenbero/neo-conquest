@@ -8,6 +8,7 @@ import { WeaponSystem } from '../systems/WeaponSystem';
 import { EnemyAISystem } from '../systems/EnemyAISystem';
 import { CrowdSystem } from '../systems/CrowdSystem';
 import { PickupSystem } from '../systems/PickupSystem';
+import { HelicopterSystem } from '../systems/HelicopterSystem';
 import {
   getDistrictPersonality,
   type DistrictPersonality,
@@ -329,6 +330,7 @@ export class StreetActionScene extends Phaser.Scene {
   private enemyAiSystem!: EnemyAISystem;
   private crowdSystem: CrowdSystem | null = null;
   private pickupSystem: PickupSystem | null = null;
+  private helicopterSystem: HelicopterSystem | null = null;
   private districtPersonality: DistrictPersonality = getDistrictPersonality();
   private hud!: HudOverlay;
   private runnerKeys!: Phaser.Input.Keyboard.Key[];
@@ -572,6 +574,12 @@ export class StreetActionScene extends Phaser.Scene {
         this.findOpenWorldPosition(preferred, margin),
     });
 
+    // Helicópteros de patrulla con reflector de búsqueda.
+    this.helicopterSystem = new HelicopterSystem(this, {
+      player: this.player,
+      vehicleSystem: this.vehicleSystem,
+    });
+
     this.createAbilityVisuals();
     this.createSceneLabel();
     this.createResolutionNotice();
@@ -643,6 +651,7 @@ export class StreetActionScene extends Phaser.Scene {
     this.enemyAiSystem.update(delta);
     this.crowdSystem?.update(_time, delta);
     this.pickupSystem?.update(_time);
+    this.helicopterSystem?.update(_time, delta);
     this.updateBuildingFireEffects(_time);
     this.updateHud();
     this.checkIncursionResolution();

@@ -56,6 +56,50 @@ export const VEHICLE_TEXTURE_KEYS = {
 
 export const VEHICLE_TEXTURE_KEY = VEHICLE_TEXTURE_KEYS.armored;
 
+/** Modelos de helicóptero de las filas 4-6 de `vehicle_grid.png`. */
+export const HELICOPTER_MODELS = ['attack', 'police', 'transport'] as const;
+
+export type HelicopterModel = (typeof HELICOPTER_MODELS)[number];
+
+/** Claves direccionales y de estado por modelo de helicóptero. */
+export const HELICOPTER_TEXTURE_KEYS: Readonly<
+  Record<HelicopterModel, readonly string[]>
+> = {
+  attack: [
+    'heli_attack_dir_s',
+    'heli_attack_dir_se',
+    'heli_attack_dir_e',
+    'heli_attack_dir_ne',
+    'heli_attack_dir_n',
+    'heli_attack_dir_nw',
+    'heli_attack_dir_w',
+    'heli_attack_damaged',
+    'heli_attack_wrecked',
+  ],
+  police: [
+    'heli_police_dir_s',
+    'heli_police_dir_se',
+    'heli_police_dir_e',
+    'heli_police_dir_ne',
+    'heli_police_dir_n',
+    'heli_police_dir_nw',
+    'heli_police_dir_w',
+    'heli_police_damaged',
+    'heli_police_wrecked',
+  ],
+  transport: [
+    'heli_transport_dir_s',
+    'heli_transport_dir_se',
+    'heli_transport_dir_e',
+    'heli_transport_dir_ne',
+    'heli_transport_dir_n',
+    'heli_transport_dir_nw',
+    'heli_transport_dir_w',
+    'heli_transport_damaged',
+    'heli_transport_wrecked',
+  ],
+};
+
 /**
  * Sprites ilustrados opcionales de `public/assets/sprites`. Cada clave es una
  * imagen individual; la rejilla de enemigos se carga como una sola imagen y
@@ -285,50 +329,69 @@ export const RUNNER_GRID_REGIONS: Readonly<Record<string, SpriteRegion>> =
   buildRunnerGridRegions();
 
 /**
- * Regiones de `vehicle_grid.png` (2688x1512) que se extraen como texturas
- * individuales. Cada columna de la rejilla es un vehículo y la segunda fila
- * contiene sus variantes de daño. Ajusta aquí las coordenadas si cambia la
- * ilustración; las claves sin región conservan el respaldo procedural.
+ * Regiones de `vehicle_grid.png` (2688x1512): seis filas de nueve celdas.
+ * Filas 0-2: blindado, policía y sedán (7 direcciones + dañado + destruido).
+ * Filas 3-5: helicópteros de ataque, policía y transporte con la misma
+ * progresión direccional. Las claves base apuntan a la vista este.
  */
 export const VEHICLE_GRID_REGIONS: Readonly<Record<string, SpriteRegion>> = {
-  // Fila 0: vehículo blindado (7 vistas direccionales + dañado + destruido).
-  // Columnas: 0 dir_s, 1 dir_se, 2 dir_e, 3 dir_ne, 4 dir_n,
-  //          5 dir_nw, 6 dir_w, 7 dañado, 8 destruido.
-  [VEHICLE_TEXTURE_KEYS.armoredDirS]: { x: 72, y: 180, width: 187, height: 290 },
-  [VEHICLE_TEXTURE_KEYS.armoredDirSE]: { x: 282, y: 180, width: 297, height: 290 },
-  [VEHICLE_TEXTURE_KEYS.armoredDirE]: { x: 597, y: 180, width: 328, height: 290 },
-  [VEHICLE_TEXTURE_KEYS.armoredDirNE]: { x: 938, y: 180, width: 287, height: 290 },
-  [VEHICLE_TEXTURE_KEYS.armoredDirN]: { x: 1248, y: 180, width: 176, height: 290 },
-  [VEHICLE_TEXTURE_KEYS.armoredDirNW]: { x: 1442, y: 180, width: 275, height: 290 },
-  [VEHICLE_TEXTURE_KEYS.armoredDirW]: { x: 1721, y: 180, width: 307, height: 290 },
-  [VEHICLE_TEXTURE_KEYS.armoredDamaged]: { x: 2036, y: 180, width: 302, height: 290 },
-  [VEHICLE_TEXTURE_KEYS.armoredWrecked]: { x: 2340, y: 180, width: 297, height: 290 },
-  // Alias de la vista base (dir_e) para no romper las referencias existentes.
-  [VEHICLE_TEXTURE_KEYS.armored]: { x: 597, y: 180, width: 328, height: 290 },
-  // Fila 1: patrulla policial.
-  [VEHICLE_TEXTURE_KEYS.policeDirS]: { x: 72, y: 690, width: 181, height: 252 },
-  [VEHICLE_TEXTURE_KEYS.policeDirSE]: { x: 282, y: 690, width: 302, height: 252 },
-  [VEHICLE_TEXTURE_KEYS.policeDirE]: { x: 597, y: 690, width: 328, height: 252 },
-  [VEHICLE_TEXTURE_KEYS.policeDirNE]: { x: 939, y: 690, width: 286, height: 252 },
-  [VEHICLE_TEXTURE_KEYS.policeDirN]: { x: 1248, y: 690, width: 171, height: 252 },
-  [VEHICLE_TEXTURE_KEYS.policeDirNW]: { x: 1442, y: 690, width: 271, height: 252 },
-  [VEHICLE_TEXTURE_KEYS.policeDirW]: { x: 1721, y: 690, width: 302, height: 252 },
-  [VEHICLE_TEXTURE_KEYS.policeDamaged]: { x: 2036, y: 690, width: 295, height: 252 },
-  [VEHICLE_TEXTURE_KEYS.policeWrecked]: { x: 2340, y: 690, width: 286, height: 252 },
-  // Alias de la vista base (dir_e) para no romper las referencias existentes.
-  [VEHICLE_TEXTURE_KEYS.police]: { x: 597, y: 690, width: 328, height: 252 },
-  // Fila 2: sedán civil.
-  [VEHICLE_TEXTURE_KEYS.sedanDirS]: { x: 72, y: 1180, width: 181, height: 238 },
-  [VEHICLE_TEXTURE_KEYS.sedanDirSE]: { x: 282, y: 1180, width: 297, height: 238 },
-  [VEHICLE_TEXTURE_KEYS.sedanDirE]: { x: 597, y: 1180, width: 328, height: 238 },
-  [VEHICLE_TEXTURE_KEYS.sedanDirNE]: { x: 944, y: 1180, width: 281, height: 238 },
-  [VEHICLE_TEXTURE_KEYS.sedanDirN]: { x: 1248, y: 1180, width: 176, height: 238 },
-  [VEHICLE_TEXTURE_KEYS.sedanDirNW]: { x: 1442, y: 1180, width: 271, height: 238 },
-  [VEHICLE_TEXTURE_KEYS.sedanDirW]: { x: 1722, y: 1180, width: 301, height: 238 },
-  [VEHICLE_TEXTURE_KEYS.sedanDamaged]: { x: 2041, y: 1180, width: 291, height: 238 },
-  [VEHICLE_TEXTURE_KEYS.sedanWrecked]: { x: 2340, y: 1180, width: 286, height: 238 },
-  // Alias de la vista base (dir_e) para no romper las referencias existentes.
-  [VEHICLE_TEXTURE_KEYS.sedan]: { x: 597, y: 1180, width: 328, height: 238 },
+  [VEHICLE_TEXTURE_KEYS.armoredDirS]: { x: 79, y: 75, width: 171, height: 266 },
+  [VEHICLE_TEXTURE_KEYS.armoredDirSE]: { x: 289, y: 95, width: 285, height: 239 },
+  [VEHICLE_TEXTURE_KEYS.armoredDirE]: { x: 607, y: 111, width: 309, height: 185 },
+  [VEHICLE_TEXTURE_KEYS.armoredDirNE]: { x: 947, y: 96, width: 271, height: 238 },
+  [VEHICLE_TEXTURE_KEYS.armoredDirN]: { x: 1254, y: 63, width: 163, height: 278 },
+  [VEHICLE_TEXTURE_KEYS.armoredDirNW]: { x: 1449, y: 96, width: 260, height: 234 },
+  [VEHICLE_TEXTURE_KEYS.armoredDirW]: { x: 1729, y: 112, width: 289, height: 184 },
+  [VEHICLE_TEXTURE_KEYS.armoredDamaged]: { x: 2045, y: 73, width: 279, height: 268 },
+  [VEHICLE_TEXTURE_KEYS.armoredWrecked]: { x: 2349, y: 35, width: 283, height: 306 },
+  [VEHICLE_TEXTURE_KEYS.policeDirS]: { x: 79, y: 360, width: 170, height: 190 },
+  [VEHICLE_TEXTURE_KEYS.policeDirSE]: { x: 290, y: 362, width: 285, height: 188 },
+  [VEHICLE_TEXTURE_KEYS.policeDirE]: { x: 607, y: 370, width: 313, height: 141 },
+  [VEHICLE_TEXTURE_KEYS.policeDirNE]: { x: 949, y: 360, width: 266, height: 189 },
+  [VEHICLE_TEXTURE_KEYS.policeDirN]: { x: 1256, y: 360, width: 158, height: 187 },
+  [VEHICLE_TEXTURE_KEYS.policeDirNW]: { x: 1450, y: 360, width: 257, height: 188 },
+  [VEHICLE_TEXTURE_KEYS.policeDirW]: { x: 1729, y: 370, width: 288, height: 141 },
+  [VEHICLE_TEXTURE_KEYS.policeDamaged]: { x: 2045, y: 360, width: 276, height: 190 },
+  [VEHICLE_TEXTURE_KEYS.policeWrecked]: { x: 2347, y: 360, width: 283, height: 201 },
+  [VEHICLE_TEXTURE_KEYS.sedanDirS]: { x: 80, y: 580, width: 169, height: 192 },
+  [VEHICLE_TEXTURE_KEYS.sedanDirSE]: { x: 290, y: 588, width: 279, height: 183 },
+  [VEHICLE_TEXTURE_KEYS.sedanDirE]: { x: 608, y: 602, width: 309, height: 133 },
+  [VEHICLE_TEXTURE_KEYS.sedanDirNE]: { x: 950, y: 588, width: 265, height: 183 },
+  [VEHICLE_TEXTURE_KEYS.sedanDirN]: { x: 1256, y: 580, width: 160, height: 192 },
+  [VEHICLE_TEXTURE_KEYS.sedanDirNW]: { x: 1451, y: 588, width: 255, height: 183 },
+  [VEHICLE_TEXTURE_KEYS.sedanDirW]: { x: 1730, y: 602, width: 286, height: 133 },
+  [VEHICLE_TEXTURE_KEYS.sedanDamaged]: { x: 2049, y: 588, width: 274, height: 183 },
+  [VEHICLE_TEXTURE_KEYS.sedanWrecked]: { x: 2346, y: 580, width: 275, height: 190 },
+  ['heli_attack_dir_s']: { x: 52, y: 789, width: 223, height: 208 },
+  ['heli_attack_dir_se']: { x: 291, y: 790, width: 273, height: 203 },
+  ['heli_attack_dir_e']: { x: 596, y: 822, width: 325, height: 152 },
+  ['heli_attack_dir_ne']: { x: 947, y: 808, width: 259, height: 185 },
+  ['heli_attack_dir_n']: { x: 1230, y: 806, width: 208, height: 191 },
+  ['heli_attack_dir_nw']: { x: 1460, y: 809, width: 257, height: 184 },
+  ['heli_attack_dir_w']: { x: 1733, y: 822, width: 318, height: 152 },
+  ['heli_attack_damaged']: { x: 2072, y: 798, width: 271, height: 196 },
+  ['heli_attack_wrecked']: { x: 2359, y: 786, width: 273, height: 211 },
+  ['heli_police_dir_s']: { x: 59, y: 1023, width: 207, height: 207 },
+  ['heli_police_dir_se']: { x: 298, y: 1023, width: 260, height: 205 },
+  ['heli_police_dir_e']: { x: 600, y: 1052, width: 303, height: 151 },
+  ['heli_police_dir_ne']: { x: 951, y: 1040, width: 257, height: 187 },
+  ['heli_police_dir_n']: { x: 1231, y: 1041, width: 206, height: 189 },
+  ['heli_police_dir_nw']: { x: 1457, y: 1041, width: 255, height: 186 },
+  ['heli_police_dir_w']: { x: 1748, y: 1053, width: 297, height: 150 },
+  ['heli_police_damaged']: { x: 2077, y: 1023, width: 260, height: 206 },
+  ['heli_police_wrecked']: { x: 2373, y: 1018, width: 261, height: 212 },
+  ['heli_transport_dir_s']: { x: 51, y: 1252, width: 225, height: 209 },
+  ['heli_transport_dir_se']: { x: 290, y: 1252, width: 279, height: 207 },
+  ['heli_transport_dir_e']: { x: 581, y: 1292, width: 332, height: 146 },
+  ['heli_transport_dir_ne']: { x: 945, y: 1271, width: 265, height: 189 },
+  ['heli_transport_dir_n']: { x: 1227, y: 1271, width: 213, height: 190 },
+  ['heli_transport_dir_nw']: { x: 1456, y: 1272, width: 262, height: 188 },
+  ['heli_transport_dir_w']: { x: 1741, y: 1293, width: 317, height: 145 },
+  ['heli_transport_damaged']: { x: 2064, y: 1253, width: 281, height: 207 },
+  ['heli_transport_wrecked']: { x: 2348, y: 1243, width: 295, height: 218 },
+  [VEHICLE_TEXTURE_KEYS.armored]: { x: 607, y: 111, width: 309, height: 185 },
+  [VEHICLE_TEXTURE_KEYS.police]: { x: 607, y: 370, width: 313, height: 141 },
+  [VEHICLE_TEXTURE_KEYS.sedan]: { x: 608, y: 602, width: 309, height: 133 },
 };
 
 /**
