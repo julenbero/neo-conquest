@@ -383,6 +383,8 @@ export class StrategyScene extends Phaser.Scene {
   private reinforcementPoints = REINFORCEMENT_POINTS_PER_TURN;
   private pointsText!: Phaser.GameObjects.Text;
   private troopsText!: Phaser.GameObjects.Text;
+  private creditsText!: Phaser.GameObjects.Text;
+  private campaignCredits = 5000;
   private sourceChip!: Phaser.GameObjects.Rectangle;
   private sourceDot!: Phaser.GameObjects.Arc;
   private sourceText!: Phaser.GameObjects.Text;
@@ -462,6 +464,7 @@ export class StrategyScene extends Phaser.Scene {
 
     // Copia intacta para poder reiniciar la campaña.
     this.initialDistricts = INITIAL_DISTRICTS;
+    this.campaignCredits = this.mapData.meta.startingCredits;
 
     this.drawBackground();
     this.createHeader();
@@ -672,9 +675,8 @@ export class StrategyScene extends Phaser.Scene {
     );
 
     // Recursos, puntos y tropas desplegadas.
-    this.createHeaderStat(548, 26, 'CRÉDITOS', '#e2e8f0').setText(
-      this.mapData.meta.startingCredits.toLocaleString('es-ES'),
-    );
+    this.creditsText = this.createHeaderStat(548, 26, 'CRÉDITOS', '#e2e8f0');
+    this.updateCreditsDisplay();
     this.pointsText = this.createHeaderStat(676, 26, 'PUNTOS', '#fbbf24');
     this.troopsText = this.createHeaderStat(788, 26, 'TROPAS', '#7dd3fc');
 
@@ -1447,7 +1449,7 @@ export class StrategyScene extends Phaser.Scene {
       'INCURSIONAR',
       0xff2bd6,
       false,
-      () => this.incursionSelected(),
+      () => this.strategicIncursionSelected(),
     );
     this.createButton(
       1074,
@@ -1467,7 +1469,7 @@ export class StrategyScene extends Phaser.Scene {
       'LAUNCH RAID (ACTION MODE)',
       0xff2bd6,
       true,
-      () => this.incursionSelected(),
+      () => this.launchActionRaid(),
       '12px',
     );
   }
@@ -1599,7 +1601,127 @@ export class StrategyScene extends Phaser.Scene {
       .setColor('#34d399');
   }
 
-  private incursionSelected(): void {
+  private updateCreditsDisplay(): void {
+    this.creditsText?.setText(this.campaignCredits.toLocaleString('es-ES'));
+  }
+
+  /**
+   * Incursión estratégica automática en el mapa: no abre StreetActionScene.
+   * Consume 1 punto de acción, despliega tropas desde el distrito propio
+   * más fuerte y resuelve captura/avance/fracaso según fuerzas.
+   */
+  private strategicIncursionSelected(): void {
+    const district = this.selectedId
+      ? this.districtsById.get(this.selectedId)
+      : undefined;
+
+    if (!district) {
+      return;
+    }
+
+    if (this.getFaction(district.owner).isPlayer) {
+      this.panelHint
+        .setText('Selecciona un distrito rival para la incursión estratégica.')
+        .setColor('#f59e0b');
+      return;
+    }
+
+    if (this.reinforcementPoints <= 0) {
+      this.panelHint
+        .setText('Sin puntos de acción: completa el turno rival para reponerlos.')
+        .setColor('#f59e0b');
+      return;
+    }
+
+    const playerFaction = this.mapData.factions.find((faction) => faction.isPlayer);
+    const donor = this.mapData.districts
+      .filter((entry) => playerFaction && entry.owner === playerFaction.id)
+      .sort((a, b) => b.garrison - a.garrison)[0];
+    if (!playerFaction || !donor) {
+      this.panelHint.setText('No tienes distritos propios con tropas desplegadas.').setColor('#f59e0b');
+      return;
+    }
+
+    this.reinforcementPoints -= 1;
+
+    const playerTroops = this.mapData.districts
+      .filter((entry) => entry.owner === playerFaction.id)
+      .reduce((sum, entry) => sum + Math.max(0, entry.garrison), 0);
+    const threat = this.getThreatLevel(district);
+    const attackPower =
+      playerTroops * 9 + this.reinforcementPoints * 6 + Phaser.Math.Between(0, 30);
+    const defensePower =
+      district.garrison * 10 +
+      district.fortificationLevel * 16 +
+      threat * 8 +
+      Math.ceil(district.commander.hp / 30) +
+      Phaser.Math.Between(0, 30);
+
+    const deploymentCost = 100;
+    this.campaignCredits = Math.max(0, this.campaignCredits - deploymentCost);
+
+    let outcome: 'capture' | 'partial' | 'failure';
+    let enemyLoss = 0;
+    let reward = 0;
+    if (attackPower >= defensePower + 30) {
+      outcome = 'capture';
+      reward = Math.round(district.income * 0.35);
+    } else if (attackPower >= defensePower) {
+      outcome = 'partial';
+      enemyLoss = Phaser.Math.Between(2, 4);
+      reward = Math.round(district.income * 0.2);
+    } else {
+      outcome = 'failure';
+      enemyLoss = 1;
+      reward = 50;
+    }
+
+    const playerLosses =
+      outcome === 'failure'
+        ? Phaser.Math.Between(3, 6)
+        : Phaser.Math.Between(1, 3);
+    donor.garrison = Math.max(1, donor.garrison - playerLosses);
+    this.campaignCredits += reward;
+
+    if (outcome === 'capture') {
+      district.owner = playerFaction.id;
+      district.garrison = CONQUERED_GARRISON;
+    } else {
+      district.garrison = Math.max(1, district.garrison - enemyLoss);
+      if (outcome === 'partial') {
+        district.fortificationLevel = Math.max(1, district.fortificationLevel - 1);
+      }
+    }
+
+    this.refreshDistrictVisuals(donor);
+    this.refreshDistrictVisuals(district);
+    this.updatePointsDisplay();
+    this.updateCreditsDisplay();
+    this.selectDistrict(district.id);
+
+    const net = reward - deploymentCost;
+    const summary =
+      outcome === 'capture'
+        ? `CAPTURA · ${this.shortCode(district)} | Poder ${attackPower} vs ${defensePower} | Bajas ${playerLosses} | +${reward}¢ (coste -${deploymentCost}¢, neto ${net >= 0 ? '+' : ''}${net}¢)`
+        : outcome === 'partial'
+          ? `AVANCE · ${this.shortCode(district)} | Poder ${attackPower} vs ${defensePower} | Enemigo -${enemyLoss} tropas, fortaleza reducida | Bajas ${playerLosses} | +${reward}¢ (neto ${net >= 0 ? '+' : ''}${net}¢)`
+          : `FRACASO · ${this.shortCode(district)} | Poder ${attackPower} vs ${defensePower} | Enemigo -1 tropa | Bajas ${playerLosses} | Botín +${reward}¢ (neto ${net >= 0 ? '+' : ''}${net}¢)`;
+    this.panelHint.setText(summary).setColor(
+      outcome === 'capture' ? '#34d399' : outcome === 'partial' ? '#fbbf24' : '#f87171',
+    );
+    this.showBanner(
+      outcome === 'capture'
+        ? `DISTRITO CAPTURADO · ${this.shortCode(district)}`
+        : outcome === 'partial'
+          ? `AVANCE ESTRATÉGICO · ${this.shortCode(district)}`
+          : `INCURSIÓN FALLIDA · ${this.shortCode(district)}`,
+      outcome === 'capture' ? '#34d399' : outcome === 'partial' ? '#fbbf24' : '#f87171',
+    );
+    this.lastAction = `incursión estratégica ${this.shortCode(district)} ${outcome}`;
+  }
+
+  /** Incursión jugable en tiempo real: único acceso a StreetActionScene. */
+  private launchActionRaid(): void {
     const district = this.selectedId
       ? this.districtsById.get(this.selectedId)
       : undefined;
@@ -1720,6 +1842,8 @@ export class StrategyScene extends Phaser.Scene {
     }
 
     this.reinforcementPoints = REINFORCEMENT_POINTS_PER_TURN;
+    this.campaignCredits = this.mapData.meta.startingCredits;
+    this.updateCreditsDisplay();
     this.updatePointsDisplay();
     this.lastAction = 'reinicio de campaña';
     this.incursionResult = undefined;
