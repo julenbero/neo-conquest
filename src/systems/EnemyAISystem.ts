@@ -36,13 +36,12 @@ const DEFAULT_ENEMY_DEFINITION: EnemyDefinition = {
 
 /** IA: detección, patrulla y combate. */
 const ENEMY_DETECTION_RADIUS = 420;
-const ENEMY_PATROL_SPEED = 62;
+const ENEMY_PATROL_SPEED = 52;
 const ENEMY_CHASE_SPEED = 105;
 const ENEMY_PATROL_ACCELERATION = 180;
 const ENEMY_CHASE_ACCELERATION = 320;
 const ENEMY_MIN_DISTANCE = 170;
 const ENEMY_MAX_ENGAGE_DISTANCE = 310;
-const ENEMY_PATROL_RANGE = 90;
 const ENEMY_FIRE_INTERVAL_MS = 1000;
 const ENEMY_STUN_MS = 700;
 
@@ -91,9 +90,9 @@ class Enemy extends Phaser.Physics.Arcade.Sprite {
   readonly maxHp: number;
   hp: number;
   state: EnemyState = 'PATROL';
-  readonly patrolA: Phaser.Math.Vector2;
-  readonly patrolB: Phaser.Math.Vector2;
-  patrolTarget: Phaser.Math.Vector2;
+  readonly wanderTarget = new Phaser.Math.Vector2();
+  wanderDeadline = 0;
+  blockedSince = 0;
   readonly kind: EnemyKind;
   readonly walkAnimationKey: string;
   readonly fireAnimationKey: string;
@@ -150,9 +149,7 @@ class Enemy extends Phaser.Physics.Arcade.Sprite {
     // La barra queda centrada justo por encima de la silueta visible.
     this.barOffset = visibleHeight / 2 + ENEMY_BAR_GAP;
 
-    this.patrolA = new Phaser.Math.Vector2(x, y - ENEMY_PATROL_RANGE);
-    this.patrolB = new Phaser.Math.Vector2(x, y + ENEMY_PATROL_RANGE);
-    this.patrolTarget = this.patrolB;
+    this.wanderTarget.set(x, y);
 
     this.barBack = scene.add
       .rectangle(
@@ -298,6 +295,11 @@ export class EnemyAISystem {
   private readonly scene: Phaser.Scene;
   private readonly player: PlayerController;
   private readonly vehicleSystem: VehicleSystem;
+  private readonly buildings: Phaser.Physics.Arcade.StaticGroup;
+  private readonly findOpenPosition?: (
+    preferred: { x: number; y: number },
+    margin: number,
+  ) => { x: number; y: number };
   private readonly enemies: Phaser.Physics.Arcade.Group;
   private readonly bullets: Phaser.Physics.Arcade.Group;
   private readonly initialEnemyCount: number;
@@ -308,10 +310,16 @@ export class EnemyAISystem {
     vehicleSystem: VehicleSystem,
     buildings: Phaser.Physics.Arcade.StaticGroup,
     enemyCount = SPAWN_POINTS.length,
+    findOpenPosition?: (
+      preferred: { x: number; y: number },
+      margin: number,
+    ) => { x: number; y: number },
   ) {
     this.scene = scene;
     this.player = player;
     this.vehicleSystem = vehicleSystem;
+    this.buildings = buildings;
+    this.findOpenPosition = findOpenPosition;
 
     EnemyAISystem.ensureBulletTexture(scene);
 
@@ -333,6 +341,7 @@ export class EnemyAISystem {
       const spawn = SPAWN_POINTS[index]!;
       const textureKey = ENEMY_TEXTURES[index % ENEMY_TEXTURES.length]!;
       const enemy = new Enemy(scene, spawn.x, spawn.y, textureKey);
+      this.assignWanderTarget(enemy, scene.time.now);
       this.enemies.add(enemy);
     }
 
@@ -521,12 +530,18 @@ export class EnemyAISystem {
         target.x,
         target.y,
       );
+      const previousState = enemy.state;
       enemy.state = distance <= ENEMY_DETECTION_RADIUS ? 'CHASE' : 'PATROL';
+      if (previousState === 'CHASE' && enemy.state === 'PATROL') {
+        // Al perder al jugador no vuelve a su spawn: sigue explorando
+        // el distrito desde su posición actual.
+        this.assignWanderTarget(enemy, now);
+      }
 
       if (enemy.state === 'CHASE') {
         this.updateChase(enemy, target, distance, now, delta);
       } else {
-        this.updatePatrol(enemy, delta);
+        this.updatePatrol(enemy, delta, now);
       }
       enemy.updateAnimationState(now);
 
@@ -579,7 +594,61 @@ export class EnemyAISystem {
     }
   }
 
-  private updatePatrol(enemy: Enemy, delta: number): void {
+  private isPointInsideBuilding(x: number, y: number, margin: number): boolean {
+    for (const child of this.buildings.getChildren()) {
+      const building = child as Phaser.GameObjects.Rectangle;
+      if (
+        x >= building.x - building.width / 2 - margin &&
+        x <= building.x + building.width / 2 + margin &&
+        y >= building.y - building.height / 2 - margin &&
+        y <= building.y + building.height / 2 + margin
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Asigna una nueva meta de merodeo en una zona abierta del distrito. */
+  private assignWanderTarget(enemy: Enemy, now: number): void {
+    let fallback = { x: enemy.x, y: enemy.y };
+
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const preferred = {
+        x: Phaser.Math.Between(90, 2310),
+        y: Phaser.Math.Between(90, 2310),
+      };
+      const candidate = this.findOpenPosition
+        ? this.findOpenPosition(preferred, 34)
+        : preferred;
+      fallback = candidate;
+
+      if (!this.findOpenPosition && this.isPointInsideBuilding(candidate.x, candidate.y, 24)) {
+        continue;
+      }
+      if (
+        Phaser.Math.Distance.Between(
+          candidate.x,
+          candidate.y,
+          enemy.x,
+          enemy.y,
+        ) < 180
+      ) {
+        continue;
+      }
+
+      enemy.wanderTarget.set(candidate.x, candidate.y);
+      enemy.wanderDeadline = now + Phaser.Math.Between(6000, 10000);
+      enemy.blockedSince = 0;
+      return;
+    }
+
+    enemy.wanderTarget.set(fallback.x, fallback.y);
+    enemy.wanderDeadline = now + 6000;
+    enemy.blockedSince = 0;
+  }
+
+  private updatePatrol(enemy: Enemy, delta: number, now: number): void {
     const body = enemy.body as Phaser.Physics.Arcade.Body | null;
     const blocked =
       body !== null &&
@@ -588,24 +657,32 @@ export class EnemyAISystem {
         body.blocked.up ||
         body.blocked.down);
 
-    if (
-      blocked ||
+    if (blocked) {
+      if (enemy.blockedSince === 0) {
+        enemy.blockedSince = now;
+      } else if (now - enemy.blockedSince > 650) {
+        this.assignWanderTarget(enemy, now);
+      }
+    } else {
+      enemy.blockedSince = 0;
+    }
+
+    const reached =
       Phaser.Math.Distance.Between(
         enemy.x,
         enemy.y,
-        enemy.patrolTarget.x,
-        enemy.patrolTarget.y,
-      ) < 10
-    ) {
-      enemy.patrolTarget =
-        enemy.patrolTarget === enemy.patrolA ? enemy.patrolB : enemy.patrolA;
+        enemy.wanderTarget.x,
+        enemy.wanderTarget.y,
+      ) < 18;
+    if (reached || now >= enemy.wanderDeadline) {
+      this.assignWanderTarget(enemy, now);
     }
 
     const angle = Phaser.Math.Angle.Between(
       enemy.x,
       enemy.y,
-      enemy.patrolTarget.x,
-      enemy.patrolTarget.y,
+      enemy.wanderTarget.x,
+      enemy.wanderTarget.y,
     );
 
     this.setSmoothedVelocity(

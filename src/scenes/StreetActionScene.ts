@@ -536,6 +536,7 @@ export class StreetActionScene extends Phaser.Scene {
       this.vehicleSystem,
       this.buildings,
       enemyCount,
+      (preferred, margin) => this.findOpenWorldPosition(preferred, margin),
     );
     this.weaponSystem.registerTargetCollisions(
       this.enemyAiSystem.enemyGroup,
