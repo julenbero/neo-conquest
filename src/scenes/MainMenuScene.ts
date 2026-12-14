@@ -30,7 +30,7 @@ const FONT_TITLE = "'Arial Black', Arial, sans-serif";
 const AUDIO_MUTED_KEY = 'ndc-audio-muted';
 const CREDITS_REGISTRY_KEY = 'ndc-campaign-credits';
 
-type MenuView = 'main' | 'rules' | 'controls' | 'ranking';
+type MenuView = 'main' | 'rules' | 'controls' | 'ranking' | 'loginPrompt';
 type RankingFieldName = 'email' | 'password' | 'code';
 
 interface RankingField {
@@ -119,12 +119,14 @@ export class MainMenuScene extends Phaser.Scene {
   private rulesContainer!: Phaser.GameObjects.Container;
   private controlsContainer!: Phaser.GameObjects.Container;
   private rankingContainer!: Phaser.GameObjects.Container;
+  private loginPromptContainer!: Phaser.GameObjects.Container;
   private readonly allButtons: MenuButton[] = [];
   private readonly buttonsByView: Record<MenuView, MenuButton[]> = {
     main: [],
     rules: [],
     controls: [],
     ranking: [],
+    loginPrompt: [],
   };
   private currentView: MenuView = 'main';
   private selectedButton: MenuButton | null = null;
@@ -149,6 +151,7 @@ export class MainMenuScene extends Phaser.Scene {
   private rankingMessageText: Phaser.GameObjects.Text | null = null;
   private rankingAuthButton: MenuButton | null = null;
   private rankingModeButton: MenuButton | null = null;
+  private rankingMenuButton: MenuButton | null = null;
   private readonly rankingRowTexts: Phaser.GameObjects.Text[] = [];
   private readonly rankingFields: Partial<Record<RankingFieldName, RankingField>> = {};
   private readonly rankingFieldValues: Record<RankingFieldName, string> = {
@@ -157,6 +160,7 @@ export class MainMenuScene extends Phaser.Scene {
     code: '',
   };
   private activeRankingField: RankingFieldName | null = null;
+  private pendingStartAfterLogin: boolean | null = null;
   private lastViewportKey = '';
   private menuBackground: Phaser.GameObjects.Image | null = null;
   private backgroundOverlay: Phaser.GameObjects.Graphics | null = null;
@@ -259,6 +263,7 @@ export class MainMenuScene extends Phaser.Scene {
     this.buttonsByView.rules.length = 0;
     this.buttonsByView.controls.length = 0;
     this.buttonsByView.ranking.length = 0;
+    this.buttonsByView.loginPrompt.length = 0;
     this.currentView = 'main';
     this.selectedButton = null;
     this.starting = false;
@@ -280,6 +285,7 @@ export class MainMenuScene extends Phaser.Scene {
     this.rankingMessageText = null;
     this.rankingAuthButton = null;
     this.rankingModeButton = null;
+    this.rankingMenuButton = null;
     this.rankingRowTexts.length = 0;
     for (const key of Object.keys(this.rankingFields) as RankingFieldName[]) {
       delete this.rankingFields[key];
@@ -288,6 +294,7 @@ export class MainMenuScene extends Phaser.Scene {
     this.rankingFieldValues.password = '';
     this.rankingFieldValues.code = '';
     this.activeRankingField = null;
+    this.pendingStartAfterLogin = null;
     this.lastViewportKey = '';
     this.menuBackground = null;
     this.backgroundOverlay = null;
@@ -347,11 +354,13 @@ export class MainMenuScene extends Phaser.Scene {
     this.rulesContainer = this.add.container(0, 0).setDepth(30);
     this.controlsContainer = this.add.container(0, 0).setDepth(30);
     this.rankingContainer = this.add.container(0, 0).setDepth(30);
+    this.loginPromptContainer = this.add.container(0, 0).setDepth(30);
 
     this.createMainMenu();
     this.createRulesPanel();
     this.createControlsPanel();
     this.createRankingPanel();
+    this.createLoginPromptPanel();
     this.registerMenuKeys();
     this.input.keyboard?.on('keydown', this.handleRankingKeyDown);
     this.showView('main');
@@ -518,6 +527,9 @@ export class MainMenuScene extends Phaser.Scene {
 
   private setAwsStatus(online: boolean): void {
     this.awsOnline = online;
+    this.rankingMenuButton?.container.setVisible(
+      online && isRankingConfigured(),
+    );
     const color = online ? 0x22c55e : 0xfbbf24;
     this.awsStatusDot?.setFillStyle(color, 1);
     this.awsStatusText
@@ -796,7 +808,7 @@ export class MainMenuScene extends Phaser.Scene {
       '15px',
     );
     nextButtonY += 58;
-    this.createButton(
+    this.rankingMenuButton = this.createButton(
       this.mainContainer,
       DESIGN_WIDTH / 2,
       nextButtonY,
@@ -809,6 +821,7 @@ export class MainMenuScene extends Phaser.Scene {
       'main',
       '15px',
     );
+    this.rankingMenuButton.container.setVisible(false);
 
     this.audioButton = this.createButton(
       this.mainContainer,
@@ -1015,6 +1028,112 @@ export class MainMenuScene extends Phaser.Scene {
       () => this.showView('main'),
       'controls',
       '13px',
+    );
+  }
+
+  private createLoginPromptPanel(): void {
+    this.createPanel(
+      this.loginPromptContainer,
+      'SESIÓN DE JUGADOR',
+      'Tu conexión con AWS es válida',
+    );
+
+    const question = this.add
+      .text(DESIGN_WIDTH / 2, 190, '¿Cómo quieres entrar a Neo-District Conquest?', {
+        fontFamily: FONT_SANS,
+        fontSize: '19px',
+        fontStyle: 'bold',
+        color: '#e2e8f0',
+        align: 'center',
+        wordWrap: { width: 780 },
+      })
+      .setOrigin(0.5);
+    const hint = this.add
+      .text(
+        DESIGN_WIDTH / 2,
+        224,
+        'Inicia sesión para publicar tu progreso en el ranking o juega como invitado.',
+        {
+          fontFamily: FONT_SANS,
+          fontSize: '13px',
+          color: '#94a3b8',
+          align: 'center',
+          wordWrap: { width: 720 },
+        },
+      )
+      .setOrigin(0.5);
+    this.loginPromptContainer.add([question, hint]);
+
+    this.createButton(
+      this.loginPromptContainer,
+      DESIGN_WIDTH / 2,
+      282,
+      380,
+      48,
+      '[ INICIAR SESIÓN ]',
+      0x22d3ee,
+      true,
+      () => {
+        this.showView('ranking');
+        this.activeRankingField = 'email';
+        this.redrawRankingFields();
+        this.setRankingMessage('Inicia sesión para continuar a la partida.');
+      },
+      'loginPrompt',
+      '15px',
+    );
+    this.createButton(
+      this.loginPromptContainer,
+      DESIGN_WIDTH / 2,
+      344,
+      380,
+      48,
+      '[ CREAR CUENTA ]',
+      0xff2bd6,
+      false,
+      () => {
+        this.showView('ranking');
+        this.activeRankingField = 'email';
+        this.redrawRankingFields();
+        this.setRankingMessage(
+          'Completa tus datos y pulsa CREAR CUENTA para registrarte en AWS Cognito.',
+        );
+      },
+      'loginPrompt',
+      '15px',
+    );
+    this.createButton(
+      this.loginPromptContainer,
+      DESIGN_WIDTH / 2,
+      406,
+      380,
+      48,
+      '[ JUGAR COMO INVITADO ]',
+      0xfbbf24,
+      false,
+      () => {
+        const newCampaign = this.pendingStartAfterLogin ?? true;
+        this.pendingStartAfterLogin = null;
+        this.startGameInternal(newCampaign);
+      },
+      'loginPrompt',
+      '15px',
+    );
+    this.createButton(
+      this.loginPromptContainer,
+      DESIGN_WIDTH / 2,
+      468,
+      380,
+      48,
+      '[ VOLVER ]',
+      0x22d3ee,
+      false,
+      () => {
+        this.pendingStartAfterLogin = null;
+        this.showView('main');
+      },
+      'loginPrompt',
+      '15px',
     );
   }
 
@@ -1411,6 +1530,12 @@ export class MainMenuScene extends Phaser.Scene {
       soundEffects.play('uiConfirm');
       this.refreshRankingAuthUI();
       this.rankingBusy = false;
+      if (this.pendingStartAfterLogin !== null) {
+        const newCampaign = this.pendingStartAfterLogin;
+        this.pendingStartAfterLogin = null;
+        this.startGameInternal(newCampaign);
+        return;
+      }
       await this.refreshRankingData();
     } catch (error) {
       this.rankingBusy = false;
@@ -1653,11 +1778,21 @@ export class MainMenuScene extends Phaser.Scene {
   }
 
   private showView(view: MenuView): void {
+    if (
+      view === 'ranking' &&
+      !(this.awsOnline && isRankingConfigured())
+    ) {
+      return;
+    }
     this.currentView = view;
     this.mainContainer.setVisible(view === 'main');
     this.rulesContainer.setVisible(view === 'rules');
     this.controlsContainer.setVisible(view === 'controls');
     this.rankingContainer.setVisible(view === 'ranking');
+    this.loginPromptContainer.setVisible(view === 'loginPrompt');
+    if (view === 'main') {
+      this.pendingStartAfterLogin = null;
+    }
     if (view !== 'ranking') {
       this.activeRankingField = null;
       this.redrawRankingFields();
@@ -1670,13 +1805,16 @@ export class MainMenuScene extends Phaser.Scene {
   }
 
   private moveSelection(direction: number): void {
-    const buttons = this.buttonsByView[this.currentView];
+    const buttons = this.buttonsByView[this.currentView].filter(
+      (button) => button.container.visible,
+    );
     if (buttons.length === 0) {
       return;
     }
-    const currentIndex = this.selectedButton
+    const selectedIndex = this.selectedButton
       ? buttons.indexOf(this.selectedButton)
-      : 0;
+      : -1;
+    const currentIndex = selectedIndex >= 0 ? selectedIndex : 0;
     const nextIndex =
       (currentIndex + direction + buttons.length) % buttons.length;
     this.selectedButton = buttons[nextIndex]!;
@@ -1710,6 +1848,25 @@ export class MainMenuScene extends Phaser.Scene {
   }
 
   private startGame(newCampaign: boolean): void {
+    if (this.starting) {
+      return;
+    }
+
+    this.rankingSession = getRankingSession();
+    if (
+      this.awsOnline === true &&
+      isRankingConfigured() &&
+      !this.rankingSession
+    ) {
+      this.pendingStartAfterLogin = newCampaign;
+      this.showView('loginPrompt');
+      return;
+    }
+
+    this.startGameInternal(newCampaign);
+  }
+
+  private startGameInternal(newCampaign: boolean): void {
     if (this.starting) {
       return;
     }
