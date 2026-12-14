@@ -13,6 +13,8 @@ const BACKGROUND_RIGHT = DESIGN_WIDTH / 2 + BACKGROUND_SIZE / 2;
 const BACKGROUND_TOP = DESIGN_HEIGHT / 2 - BACKGROUND_SIZE / 2;
 const BACKGROUND_BOTTOM = DESIGN_HEIGHT / 2 + BACKGROUND_SIZE / 2;
 const FONT_FAMILY = 'monospace';
+const FONT_SANS = "Arial, 'Segoe UI', sans-serif";
+const FONT_TITLE = "'Arial Black', Arial, sans-serif";
 const AUDIO_MUTED_KEY = 'ndc-audio-muted';
 const CREDITS_REGISTRY_KEY = 'ndc-campaign-credits';
 
@@ -105,6 +107,10 @@ export class MainMenuScene extends Phaser.Scene {
   private audioMuted = false;
   private titleTop: Phaser.GameObjects.Text | null = null;
   private titleBottom: Phaser.GameObjects.Text | null = null;
+  private hudTopLeftText: Phaser.GameObjects.Text | null = null;
+  private hudTopRightText: Phaser.GameObjects.Text | null = null;
+  private hudBottomRightText: Phaser.GameObjects.Text | null = null;
+  private lastViewportKey = '';
   private keyUp!: Phaser.Input.Keyboard.Key;
   private keyDown!: Phaser.Input.Keyboard.Key;
   private keyW!: Phaser.Input.Keyboard.Key;
@@ -131,6 +137,10 @@ export class MainMenuScene extends Phaser.Scene {
     this.audioButton = null;
     this.titleTop = null;
     this.titleBottom = null;
+    this.hudTopLeftText = null;
+    this.hudTopRightText = null;
+    this.hudBottomRightText = null;
+    this.lastViewportKey = '';
     this.audioMuted = this.loadAudioMuted();
     this.sound.setMute(this.audioMuted);
     this.registry.set(AUDIO_MUTED_KEY, this.audioMuted);
@@ -143,6 +153,25 @@ export class MainMenuScene extends Phaser.Scene {
 
     this.drawBackground();
     this.viewportFrame = this.add.graphics().setDepth(45);
+    const hudTextStyle = {
+      fontFamily: FONT_FAMILY,
+      fontSize: '11px',
+      color: '#67e8f9',
+    };
+    this.hudTopLeftText = this.add
+      .text(24, 22, '[SYS.ONLINE // v1.2.0]', hudTextStyle)
+      .setDepth(46)
+      .setAlpha(0.82);
+    this.hudTopRightText = this.add
+      .text(DESIGN_WIDTH - 24, 22, '[SYS.ONLINE // v1.2.0]', hudTextStyle)
+      .setOrigin(1, 0)
+      .setDepth(46)
+      .setAlpha(0.82);
+    this.hudBottomRightText = this.add
+      .text(DESIGN_WIDTH - 24, DESIGN_HEIGHT - 20, 'v1.2 // SYNDICATE ZERO CORP', hudTextStyle)
+      .setOrigin(1, 1)
+      .setDepth(46)
+      .setAlpha(0.72);
     this.drawViewportFrame();
 
     this.mainContainer = this.add.container(0, 0).setDepth(10);
@@ -157,9 +186,11 @@ export class MainMenuScene extends Phaser.Scene {
   }
 
   update(time: number): void {
+    this.updateViewportFrameIfNeeded();
+
     if (this.selectedButton) {
       const pulse = Math.sin(time / 220) * 3;
-      const markerOffset = this.selectedButton.width / 2 - 24;
+      const markerOffset = this.selectedButton.width / 2 + 18;
       this.selectedButton.markerLeft.x = -markerOffset + pulse;
       this.selectedButton.markerRight.x = markerOffset - pulse;
     }
@@ -200,12 +231,25 @@ export class MainMenuScene extends Phaser.Scene {
     this.drawViewportFrame();
   }
 
+  /**
+   * Redibuja el marco cuando la cámara ya calculó su vista real.
+   * En create() worldView puede estar vacío hasta el primer render.
+   */
+  private updateViewportFrameIfNeeded(): void {
+    const view = this.cameras.main.worldView;
+    const key = `${view.x}|${view.y}|${view.width}|${view.height}`;
+    if (key !== this.lastViewportKey) {
+      this.drawViewportFrame();
+    }
+  }
+
   /** Viñeta y marcos HUD alineados con los bordes reales del viewport. */
   private drawViewportFrame(): void {
     if (!this.viewportFrame) {
       return;
     }
     const view = this.cameras.main.worldView;
+    this.lastViewportKey = `${view.x}|${view.y}|${view.width}|${view.height}`;
     const frame = this.viewportFrame;
     frame.clear();
 
@@ -221,28 +265,51 @@ export class MainMenuScene extends Phaser.Scene {
     }
 
     const inset = 18;
-    const length = 34;
+    const horizontalLength = 190;
+    const verticalLength = 122;
     const left = view.x + inset;
-    const right = view.right - inset;
+    const right = view.x + view.width - inset;
     const top = view.y + inset;
-    const bottom = view.bottom - inset;
+    const bottom = view.y + view.height - inset;
     frame.lineStyle(2, 0x22d3ee, 0.72);
-    frame.lineBetween(left, top, left + length, top);
-    frame.lineBetween(left, top, left, top + length);
-    frame.lineBetween(right, top, right - length, top);
-    frame.lineBetween(right, top, right, top + length);
-    frame.lineBetween(left, bottom, left + length, bottom);
-    frame.lineBetween(left, bottom, left, bottom - length);
-    frame.lineBetween(right, bottom, right - length, bottom);
-    frame.lineBetween(right, bottom, right, bottom - length);
+    frame.lineBetween(left, top, left + horizontalLength, top);
+    frame.lineBetween(left, top, left, top + verticalLength);
+    frame.lineBetween(right, top, right - horizontalLength, top);
+    frame.lineBetween(right, top, right, top + verticalLength);
+    frame.lineBetween(left, bottom, left + horizontalLength, bottom);
+    frame.lineBetween(left, bottom, left, bottom - verticalLength);
+    frame.lineBetween(right, bottom, right - horizontalLength, bottom);
+    frame.lineBetween(right, bottom, right, bottom - verticalLength);
+
+    // Barras y marcas de telemetría junto a los textos de esquina.
+    frame.fillStyle(0x67e8f9, 0.32);
+    frame.fillRect(left + 2, top + 25, 92, 3);
+    frame.fillRect(left + 2, top + 33, 64, 3);
+    frame.fillRect(left + 2, top + 41, 38, 3);
+    frame.fillRect(right - 94, top + 25, 92, 3);
+    frame.fillRect(right - 66, top + 33, 64, 3);
+    frame.fillRect(right - 40, top + 41, 38, 3);
+    frame.lineStyle(1, 0x22d3ee, 0.45);
+    for (let index = 0; index < 8; index += 1) {
+      const tickY = top + 54 + index * 12;
+      if (tickY < bottom - 30) {
+        frame.lineBetween(left, tickY, left + (index % 2 === 0 ? 12 : 7), tickY);
+        frame.lineBetween(right, tickY, right - (index % 2 === 0 ? 12 : 7), tickY);
+      }
+    }
     frame.lineStyle(1, 0xff2bd6, 0.5);
     frame.lineBetween(left + 8, top + 8, left + 24, top + 8);
     frame.lineBetween(right - 8, bottom - 8, right - 24, bottom - 8);
+
+    this.hudTopLeftText?.setPosition(view.x + 24, view.y + 22);
+    this.hudTopRightText?.setPosition(view.x + view.width - 24, view.y + 22);
+    this.hudBottomRightText?.setPosition(view.x + view.width - 24, view.y + view.height - 20);
+    this.audioButton?.container.setPosition(view.x + 86, view.y + view.height - 38);
   }
 
   private drawBackground(): void {
     const background = this.add.graphics().setDepth(0);
-    background.fillStyle(0x04070f, 1);
+    background.fillGradientStyle(0x020617, 0x020617, 0x0a2436, 0x0a2436, 1, 1, 1, 1);
     background.fillRect(
       BACKGROUND_LEFT,
       BACKGROUND_TOP,
@@ -250,21 +317,26 @@ export class MainMenuScene extends Phaser.Scene {
       BACKGROUND_SIZE,
     );
 
-    // Halos simétricos alrededor del centro de diseño (640, 360).
+    // Halos simétricos y nubes nocturnas tenues alrededor del centro.
     background.fillStyle(0x0e7490, 0.07);
     background.fillCircle(DESIGN_WIDTH / 2, 245, 330);
     background.fillStyle(0xff2bd6, 0.03);
     background.fillCircle(250, 150, 215);
     background.fillCircle(DESIGN_WIDTH - 250, 150, 215);
+    background.fillStyle(0x7dd3fc, 0.018);
+    background.fillEllipse(330, 120, 620, 92);
+    background.fillEllipse(DESIGN_WIDTH - 330, 120, 620, 92);
+    background.fillEllipse(180, 255, 430, 70);
+    background.fillEllipse(DESIGN_WIDTH - 180, 255, 430, 70);
 
-    background.lineStyle(1, 0x22d3ee, 0.05);
+    background.lineStyle(1, 0x22d3ee, 0.025);
     for (let x = BACKGROUND_LEFT; x <= BACKGROUND_RIGHT; x += 32) {
       background.lineBetween(x, BACKGROUND_TOP, x, BACKGROUND_BOTTOM);
     }
     for (let y = BACKGROUND_TOP; y <= BACKGROUND_BOTTOM; y += 32) {
       background.lineBetween(BACKGROUND_LEFT, y, BACKGROUND_RIGHT, y);
     }
-    background.lineStyle(1, 0x22d3ee, 0.09);
+    background.lineStyle(1, 0x22d3ee, 0.045);
     for (let x = BACKGROUND_LEFT; x <= BACKGROUND_RIGHT; x += 160) {
       background.lineBetween(x, BACKGROUND_TOP, x, BACKGROUND_BOTTOM);
     }
@@ -279,7 +351,11 @@ export class MainMenuScene extends Phaser.Scene {
     let farIndex = 0;
     while (farX < BACKGROUND_RIGHT + 20) {
       const farWidth = 92 + ((farIndex * 53) % 72);
-      const farHeight = 118 + ((farIndex * 61) % 176);
+      const farCenterX = farX + farWidth / 2;
+      const farEdgeBoost =
+        Math.pow(Math.abs(farCenterX - DESIGN_WIDTH / 2) / (DESIGN_WIDTH / 2), 2) *
+        150;
+      const farHeight = 118 + ((farIndex * 61) % 176) + farEdgeBoost;
       const farTop = 622 - farHeight;
       background.fillStyle(0x0a1728, 0.48);
       background.fillRect(farX, farTop, farWidth, farHeight);
@@ -319,7 +395,11 @@ export class MainMenuScene extends Phaser.Scene {
     let index = 0;
     while (buildingX < BACKGROUND_RIGHT + 16) {
       const width = 68 + ((index * 37) % 52);
-      const height = heights[index % heights.length]!;
+      const centerX = buildingX + width / 2;
+      const edgeBoost =
+        Math.pow(Math.abs(centerX - DESIGN_WIDTH / 2) / (DESIGN_WIDTH / 2), 2) *
+        120;
+      const height = heights[index % heights.length]! + edgeBoost;
       const top = 622 - height;
       background.fillStyle(0x071120, 0.96);
       background.fillRect(buildingX, top, width, height);
@@ -355,6 +435,87 @@ export class MainMenuScene extends Phaser.Scene {
       buildingX += width + 12;
       index += 1;
     }
+
+    // Torre faro principal a la izquierda, con bordes de neón convergentes.
+    const spireX = 185;
+    background.fillStyle(0x082033, 0.92);
+    background.fillPoints(
+      [
+        new Phaser.Math.Vector2(spireX - 34, 622),
+        new Phaser.Math.Vector2(spireX - 18, 360),
+        new Phaser.Math.Vector2(spireX, 248),
+        new Phaser.Math.Vector2(spireX + 18, 360),
+        new Phaser.Math.Vector2(spireX + 34, 622),
+      ],
+      true,
+    );
+    background.lineStyle(2, 0x22d3ee, 0.72);
+    background.lineBetween(spireX - 18, 360, spireX, 248);
+    background.lineBetween(spireX, 248, spireX + 18, 360);
+    background.lineBetween(spireX - 26, 500, spireX - 18, 360);
+    background.lineBetween(spireX + 26, 500, spireX + 18, 360);
+    background.lineBetween(spireX, 248, spireX, 150);
+    antennaTips.push({ x: spireX, y: 146, color: 0xff3355 });
+
+    // Azoteas en primer plano a lo largo de todo el ancho visible.
+    let foregroundX = BACKGROUND_LEFT - 20;
+    let foregroundIndex = 0;
+    while (foregroundX < BACKGROUND_RIGHT + 20) {
+      const foregroundWidth = 180 + ((foregroundIndex * 67) % 140);
+      const foregroundCenterX = foregroundX + foregroundWidth / 2;
+      const foregroundEdgeBoost =
+        Math.pow(
+          Math.abs(foregroundCenterX - DESIGN_WIDTH / 2) / (DESIGN_WIDTH / 2),
+          2,
+        ) *
+        90;
+      const foregroundHeight =
+        72 + ((foregroundIndex * 41) % 92) + foregroundEdgeBoost;
+      const foregroundTop = 760 - foregroundHeight;
+      background.fillStyle(0x020617, 0.96);
+      background.fillRect(foregroundX, foregroundTop, foregroundWidth, foregroundHeight);
+      background.lineStyle(1, 0x164e63, 0.28);
+      background.lineBetween(
+        foregroundX,
+        foregroundTop,
+        foregroundX + foregroundWidth,
+        foregroundTop,
+      );
+      background.fillStyle(0x0b1220, 0.9);
+      background.fillRect(
+        foregroundX + 18,
+        foregroundTop - 14,
+        Math.min(64, foregroundWidth * 0.3),
+        14,
+      );
+      for (let wy = foregroundTop + 22; wy < 752; wy += 24) {
+        for (let wx = foregroundX + 16; wx < foregroundX + foregroundWidth - 16; wx += 24) {
+          if (Math.abs(wx * 19 + wy * 11 + foregroundIndex * 23) % 8 < 2) {
+            background.fillStyle(0xf59e0b, 0.22);
+            background.fillRect(wx, wy, 6, 9);
+          }
+        }
+      }
+      foregroundX += foregroundWidth + 18;
+      foregroundIndex += 1;
+    }
+
+    // Torre de comunicaciones en primer plano, a la izquierda.
+    background.lineStyle(2, 0x0f3b4d, 0.95);
+    background.lineBetween(78, 720, 104, 356);
+    background.lineBetween(132, 720, 104, 356);
+    background.lineStyle(1, 0x155e75, 0.8);
+    for (let y = 690; y > 370; y -= 36) {
+      const halfWidth = 5 + (720 - y) * 0.055;
+      background.lineBetween(104 - halfWidth, y, 104 + halfWidth, y);
+      background.lineBetween(104 - halfWidth, y, 104 + halfWidth, y - 18);
+      background.lineBetween(104 + halfWidth, y, 104 - halfWidth, y - 18);
+    }
+    background.lineStyle(1.5, 0x22d3ee, 0.55);
+    background.strokeCircle(88, 468, 11);
+    background.strokeCircle(122, 520, 9);
+    background.lineBetween(104, 356, 104, 318);
+    antennaTips.push({ x: 104, y: 314, color: 0xff3355 });
 
     background.lineStyle(2, 0x22d3ee, 0.5);
     background.lineBetween(BACKGROUND_LEFT, 622, BACKGROUND_RIGHT, 622);
@@ -417,13 +578,31 @@ export class MainMenuScene extends Phaser.Scene {
       repeat: -1,
     });
 
+    const rain = this.add.graphics().setDepth(2).setBlendMode(Phaser.BlendModes.ADD);
+    rain.lineStyle(1, 0xa5f3fc, 0.14);
+    for (let index = 0; index < 170; index += 1) {
+      const rainX =
+        BACKGROUND_LEFT + ((index * 173) % BACKGROUND_SIZE);
+      const rainY =
+        BACKGROUND_TOP + ((index * 97) % BACKGROUND_SIZE);
+      rain.lineBetween(rainX, rainY, rainX - 7, rainY + 24);
+    }
+    this.tweens.add({
+      targets: rain,
+      x: -14,
+      y: 36,
+      duration: 850,
+      repeat: -1,
+      ease: 'None',
+    });
+
     this.createAerialPatrols();
   }
 
   /** Patrullas aéreas tenues que cruzan el cielo en sentidos opuestos. */
   private createAerialPatrols(): void {
     const first = this.createAerialPatrol();
-    first.setPosition(-600, 150).setScale(1, 1);
+    first.setPosition(-600, 225).setScale(1, 1);
     this.tweens.add({
       targets: first,
       x: 2380,
@@ -433,7 +612,7 @@ export class MainMenuScene extends Phaser.Scene {
     });
     this.tweens.add({
       targets: first,
-      y: 166,
+      y: 242,
       duration: 2800,
       yoyo: true,
       repeat: -1,
@@ -441,7 +620,7 @@ export class MainMenuScene extends Phaser.Scene {
     });
 
     const second = this.createAerialPatrol();
-    second.setPosition(2380, 104).setScale(-0.72, 0.72);
+    second.setPosition(2380, 128).setScale(-0.72, 0.72);
     this.tweens.add({
       targets: second,
       x: -1100,
@@ -452,7 +631,7 @@ export class MainMenuScene extends Phaser.Scene {
     });
     this.tweens.add({
       targets: second,
-      y: 118,
+      y: 142,
       duration: 3400,
       yoyo: true,
       repeat: -1,
@@ -465,9 +644,9 @@ export class MainMenuScene extends Phaser.Scene {
 
     const light = this.add.graphics().setBlendMode(Phaser.BlendModes.ADD);
     light.fillStyle(0x67e8f9, 0.045);
-    light.fillTriangle(10, 10, 74, 150, 164, 150);
+    light.fillTriangle(10, 10, 86, 210, 190, 210);
     light.fillStyle(0xa5f3fc, 0.03);
-    light.fillTriangle(12, 10, 52, 132, 108, 132);
+    light.fillTriangle(12, 10, 60, 180, 124, 180);
 
     const body = this.add.graphics();
     body.fillStyle(0x020617, 0.84);
@@ -476,6 +655,7 @@ export class MainMenuScene extends Phaser.Scene {
     body.fillCircle(31, 1, 13);
     body.lineStyle(1.5, 0x67e8f9, 0.42);
     body.strokeEllipse(0, 0, 92, 26);
+    body.lineBetween(0, -8, 0, -15);
     body.lineBetween(-30, 11, 36, 13);
     body.lineBetween(-18, 13, -18, 20);
     body.lineBetween(26, 13, 26, 20);
@@ -490,7 +670,7 @@ export class MainMenuScene extends Phaser.Scene {
     container.add([light, body, rotor, tailRotor, beacon]);
     this.tweens.add({
       targets: rotor,
-      scaleX: 0.25,
+      scaleX: 0.55,
       duration: 180,
       yoyo: true,
       repeat: -1,
@@ -508,63 +688,97 @@ export class MainMenuScene extends Phaser.Scene {
 
   private createMainMenu(): void {
     const badge = this.add.graphics();
-    badge.fillStyle(0x04121f, 0.84);
-    badge.fillRoundedRect(360, 66, 560, 36, 8);
-    badge.lineStyle(1, 0x22d3ee, 0.65);
-    badge.strokeRoundedRect(360, 66, 560, 36, 8);
-    badge.lineStyle(3, 0xff2bd6, 0.8);
-    badge.lineBetween(360, 76, 360, 92);
-    badge.lineBetween(920, 76, 920, 92);
-    badge.fillStyle(0x67e8f9, 0.75);
-    badge.fillRect(860, 78, 5, 12);
-    badge.fillRect(870, 78, 5, 12);
-    badge.fillRect(880, 78, 5, 12);
+    const badgePoints = [
+      new Phaser.Math.Vector2(374, 64),
+      new Phaser.Math.Vector2(906, 64),
+      new Phaser.Math.Vector2(920, 78),
+      new Phaser.Math.Vector2(920, 90),
+      new Phaser.Math.Vector2(906, 104),
+      new Phaser.Math.Vector2(374, 104),
+      new Phaser.Math.Vector2(360, 90),
+      new Phaser.Math.Vector2(360, 78),
+    ];
+    badge.fillStyle(0x04121f, 0.86);
+    badge.fillPoints(badgePoints, true);
+    badge.lineStyle(2, 0x22d3ee, 0.85);
+    badge.strokePoints(badgePoints, true);
+    badge.lineStyle(1, 0xff2bd6, 0.38);
+    badge.strokePoints(
+      badgePoints.map((point) =>
+        new Phaser.Math.Vector2(
+          Phaser.Math.Linear(point.x, DESIGN_WIDTH / 2, 0.018),
+          Phaser.Math.Linear(point.y, 84, 0.12),
+        ),
+      ),
+      true,
+    );
+    badge.lineStyle(2, 0x22d3ee, 0.7);
+    badge.lineBetween(346, 72, 360, 72);
+    badge.lineBetween(346, 96, 360, 96);
+    badge.lineBetween(920, 72, 934, 72);
+    badge.lineBetween(920, 96, 934, 96);
+    badge.fillStyle(0x22d3ee, 0.9);
+    badge.fillTriangle(386, 74, 400, 74, 393, 88);
+    badge.fillStyle(0xff2bd6, 0.9);
+    badge.fillTriangle(880, 74, 894, 74, 887, 88);
     this.mainContainer.add(badge);
 
-    const indicatorColors = [0x34d399, 0x22d3ee, 0xff2bd6];
-    indicatorColors.forEach((color, index) => {
-      const indicator = this.add
-        .circle(392 + index * 18, 84, 3, color, 0.95)
-        .setBlendMode(Phaser.BlendModes.ADD);
-      this.mainContainer.add(indicator);
-      this.tweens.add({
-        targets: indicator,
-        alpha: 0.25,
-        duration: 650 + index * 170,
-        yoyo: true,
-        repeat: -1,
-        delay: index * 160,
-      });
-    });
+    const warningLeft = this.add
+      .text(393, 82, '!', {
+        fontFamily: FONT_SANS,
+        fontSize: '11px',
+        fontStyle: 'bold',
+        color: '#04121f',
+      })
+      .setOrigin(0.5);
+    const warningRight = this.add
+      .text(887, 82, '!', {
+        fontFamily: FONT_SANS,
+        fontSize: '11px',
+        fontStyle: 'bold',
+        color: '#04121f',
+      })
+      .setOrigin(0.5);
+    this.mainContainer.add([warningLeft, warningRight]);
 
     const kicker = this.add
       .text(DESIGN_WIDTH / 2, 84, 'SYNDICATE ZERO // NEO-ANDES MEGACITY', {
-        fontFamily: FONT_FAMILY,
-        fontSize: '13px',
-        letterSpacing: 3,
-        color: '#22d3ee',
+        fontFamily: FONT_SANS,
+        fontSize: '14px',
+        fontStyle: 'bold',
+        letterSpacing: 1,
+        color: '#a5f3fc',
       })
       .setOrigin(0.5);
     kicker.setShadow(0, 0, '#22d3ee', 8, true, true);
 
-    const titleTop = this.add
-      .text(DESIGN_WIDTH / 2, 142, 'NEO-DISTRICT', {
+    const sectors = this.add
+      .text(DESIGN_WIDTH / 2, 116, 'SECTORS: 15 / 15 DETECTED', {
         fontFamily: FONT_FAMILY,
-        fontSize: '66px',
-        fontStyle: 'bold',
+        fontSize: '10px',
         letterSpacing: 2,
-        color: '#f8fbff',
+        color: '#67e8f9',
       })
       .setOrigin(0.5);
-    titleTop.setShadow(0, 0, '#22d3ee', 14, true, true);
+
+    const titleTop = this.add
+      .text(DESIGN_WIDTH / 2, 150, 'NEO-DISTRICT', {
+        fontFamily: FONT_TITLE,
+        fontSize: '68px',
+        fontStyle: 'bold',
+        letterSpacing: 0,
+        color: '#67e8f9',
+      })
+      .setOrigin(0.5);
+    titleTop.setShadow(0, 0, '#22d3ee', 16, true, true);
 
     const titleBottom = this.add
-      .text(DESIGN_WIDTH / 2, 208, 'CONQUEST', {
-        fontFamily: FONT_FAMILY,
-        fontSize: '66px',
+      .text(DESIGN_WIDTH / 2, 216, 'CONQUEST', {
+        fontFamily: FONT_TITLE,
+        fontSize: '68px',
         fontStyle: 'bold',
-        letterSpacing: 10,
-        color: '#22d3ee',
+        letterSpacing: 1,
+        color: '#ff2bd6',
       })
       .setOrigin(0.5);
     titleBottom.setShadow(0, 0, '#ff2bd6', 12, true, true);
@@ -573,18 +787,18 @@ export class MainMenuScene extends Phaser.Scene {
 
     const divider = this.add.graphics();
     divider.lineStyle(2, 0x22d3ee, 0.75);
-    divider.lineBetween(430, 250, 608, 250);
-    divider.lineBetween(672, 250, 850, 250);
+    divider.lineBetween(430, 322, 608, 322);
+    divider.lineBetween(672, 322, 850, 322);
     divider.lineStyle(2, 0xff2bd6, 0.8);
-    divider.lineBetween(430, 242, 430, 258);
-    divider.lineBetween(850, 242, 850, 258);
+    divider.lineBetween(430, 314, 430, 330);
+    divider.lineBetween(850, 314, 850, 330);
     divider.fillStyle(0xff2bd6, 0.95);
     divider.fillPoints(
       [
-        new Phaser.Math.Vector2(640, 242),
-        new Phaser.Math.Vector2(648, 250),
-        new Phaser.Math.Vector2(640, 258),
-        new Phaser.Math.Vector2(632, 250),
+        new Phaser.Math.Vector2(640, 314),
+        new Phaser.Math.Vector2(648, 322),
+        new Phaser.Math.Vector2(640, 330),
+        new Phaser.Math.Vector2(632, 322),
       ],
       true,
     );
@@ -611,12 +825,12 @@ export class MainMenuScene extends Phaser.Scene {
     const subtitle = this.add
       .text(
         DESIGN_WIDTH / 2,
-        264,
+        266,
         'Conquista los 15 distritos de Neo-Andes compaginando estrategia por turnos e incursiones de acción en tiempo real.',
         {
-          fontFamily: FONT_FAMILY,
-          fontSize: '16px',
-          color: '#94a3b8',
+          fontFamily: FONT_SANS,
+          fontSize: '17px',
+          color: '#cbd5e1',
           align: 'center',
           wordWrap: { width: 780 },
           lineSpacing: 4,
@@ -629,7 +843,8 @@ export class MainMenuScene extends Phaser.Scene {
       savedCampaign !== null ||
       this.registry.get(CREDITS_REGISTRY_KEY) !== undefined ||
       this.registry.get(SQUAD_SNAPSHOT_KEY) !== undefined;
-    let nextButtonY = hasSave ? 352 : 368;
+    divider.setVisible(!hasSave);
+    let nextButtonY = hasSave ? 352 : 376;
 
     if (hasSave) {
       const ownedDistricts = savedCampaign
@@ -659,9 +874,9 @@ export class MainMenuScene extends Phaser.Scene {
         this.mainContainer,
         DESIGN_WIDTH / 2,
         nextButtonY,
-        440,
-        54,
-        'CONTINUAR CAMPAÑA',
+        380,
+        48,
+        '[ CONTINUAR CAMPAÑA ]',
         0x22d3ee,
         true,
         () => this.startGame(false),
@@ -673,9 +888,9 @@ export class MainMenuScene extends Phaser.Scene {
         this.mainContainer,
         DESIGN_WIDTH / 2,
         nextButtonY,
-        440,
-        54,
-        'NUEVA CAMPAÑA',
+        380,
+        48,
+        '[ INICIAR JUEGO ]',
         0xff2bd6,
         false,
         () => this.startGame(true),
@@ -688,39 +903,39 @@ export class MainMenuScene extends Phaser.Scene {
         this.mainContainer,
         DESIGN_WIDTH / 2,
         nextButtonY,
-        440,
-        58,
-        'INICIAR JUEGO',
+        380,
+        48,
+        '[ INICIAR JUEGO ]',
         0xff2bd6,
         true,
         () => this.startGame(true),
         'main',
         '17px',
       );
-      nextButtonY += 74;
+      nextButtonY += 62;
     }
 
     this.createButton(
       this.mainContainer,
       DESIGN_WIDTH / 2,
       nextButtonY,
-      440,
-      54,
-      'REGLAS DEL JUEGO',
+      380,
+      48,
+      '[ REGLAS DEL JUEGO ]',
       0x22d3ee,
       false,
       () => this.showView('rules'),
       'main',
       '15px',
     );
-    nextButtonY += hasSave ? 62 : 72;
+    nextButtonY += 62;
     this.createButton(
       this.mainContainer,
       DESIGN_WIDTH / 2,
       nextButtonY,
-      440,
-      54,
-      'CONTROLES',
+      380,
+      48,
+      '[ CONTROLES ]',
       0x4ef2d8,
       false,
       () => this.showView('controls'),
@@ -730,11 +945,11 @@ export class MainMenuScene extends Phaser.Scene {
 
     this.audioButton = this.createButton(
       this.mainContainer,
-      1140,
-      38,
-      190,
-      34,
-      this.audioMuted ? 'SFX · MÚSICA OFF' : 'SFX · MÚSICA ON',
+      86,
+      682,
+      112,
+      36,
+      this.audioMuted ? 'SFX OFF' : 'SFX ON',
       0x22d3ee,
       false,
       () => this.toggleAudio(),
@@ -746,16 +961,17 @@ export class MainMenuScene extends Phaser.Scene {
       .text(
         DESIGN_WIDTH / 2,
         654,
-        'Haz clic en una opción o usa las flechas y Enter para moverte por el menú.',
+        'HAZ CLIC EN UNA OPCIÓN O USA LAS FLECHAS Y ENTER PARA NAVEGAR',
         {
           fontFamily: FONT_FAMILY,
-          fontSize: '12px',
-          color: '#64748b',
+          fontSize: '11px',
+          letterSpacing: 1,
+          color: '#67e8f9',
         },
       )
       .setOrigin(0.5);
 
-    this.mainContainer.add([kicker, titleTop, titleBottom, subtitle, footer]);
+    this.mainContainer.add([kicker, sectors, titleTop, titleBottom, subtitle, footer]);
   }
 
   /** Micro-desplazamiento ocasional del título, sin perder legibilidad. */
@@ -837,7 +1053,7 @@ export class MainMenuScene extends Phaser.Scene {
       // El registro conserva la preferencia durante la sesión.
     }
     this.audioButton?.label.setText(
-      this.audioMuted ? 'SFX · MÚSICA OFF' : 'SFX · MÚSICA ON',
+      this.audioMuted ? 'SFX OFF' : 'SFX ON',
     );
     this.refreshButtonStates();
   }
@@ -988,7 +1204,7 @@ export class MainMenuScene extends Phaser.Scene {
   ): MenuButton {
     const buttonContainer = this.add.container(x, y);
     const visual = this.add.graphics();
-    const markerOffset = width / 2 - 24;
+    const markerOffset = width / 2 + 18;
     const markerLeft = this.add.graphics().setPosition(-markerOffset, 0);
     const markerRight = this.add.graphics().setPosition(markerOffset, 0);
     const hitArea = this.add
@@ -997,7 +1213,7 @@ export class MainMenuScene extends Phaser.Scene {
 
     const text = this.add
       .text(0, 0, label, {
-        fontFamily: FONT_FAMILY,
+        fontFamily: FONT_SANS,
         fontSize,
         fontStyle: 'bold',
         letterSpacing: 1,
@@ -1044,7 +1260,7 @@ export class MainMenuScene extends Phaser.Scene {
   private drawButtonVisual(button: MenuButton, selected: boolean): void {
     const halfWidth = button.width / 2;
     const halfHeight = button.height / 2;
-    const cut = 12;
+    const cut = button.width >= 300 ? 18 : 10;
     const points = [
       new Phaser.Math.Vector2(-halfWidth + cut, -halfHeight),
       new Phaser.Math.Vector2(halfWidth - cut, -halfHeight),
@@ -1068,6 +1284,19 @@ export class MainMenuScene extends Phaser.Scene {
     }
     visual.lineStyle(selected ? 3 : 1.5, button.color, selected ? 1 : 0.78);
     visual.strokePoints(points, true);
+    const innerCut = cut + 5;
+    const innerPoints = [
+      new Phaser.Math.Vector2(-halfWidth + 5 + innerCut, -halfHeight + 5),
+      new Phaser.Math.Vector2(halfWidth - 5 - innerCut, -halfHeight + 5),
+      new Phaser.Math.Vector2(halfWidth - 5, -halfHeight + 5 + innerCut),
+      new Phaser.Math.Vector2(halfWidth - 5, halfHeight - 5 - innerCut),
+      new Phaser.Math.Vector2(halfWidth - 5 - innerCut, halfHeight - 5),
+      new Phaser.Math.Vector2(-halfWidth + 5 + innerCut, halfHeight - 5),
+      new Phaser.Math.Vector2(-halfWidth + 5, halfHeight - 5 - innerCut),
+      new Phaser.Math.Vector2(-halfWidth + 5, -halfHeight + 5 + innerCut),
+    ];
+    visual.lineStyle(1, 0xffffff, selected ? 0.2 : 0.08);
+    visual.strokePoints(innerPoints, true);
 
     visual.lineStyle(1, 0xffffff, selected ? 0.22 : 0.08);
     visual.lineBetween(-halfWidth + cut + 4, -halfHeight + 4, halfWidth - cut - 4, -halfHeight + 4);
@@ -1079,9 +1308,9 @@ export class MainMenuScene extends Phaser.Scene {
     button.markerRight.clear();
     if (selected) {
       button.markerLeft.fillStyle(button.color, 0.95);
-      button.markerLeft.fillTriangle(-6, -7, 7, 0, -6, 7);
+      button.markerLeft.fillTriangle(-8, -9, 9, 0, -8, 9);
       button.markerRight.fillStyle(button.color, 0.95);
-      button.markerRight.fillTriangle(6, -7, -7, 0, 6, 7);
+      button.markerRight.fillTriangle(8, -9, -9, 0, 8, 9);
     }
   }
 
@@ -1132,7 +1361,7 @@ export class MainMenuScene extends Phaser.Scene {
             ? '#fdf2ff'
             : '#cbd5e1',
       );
-      const markerOffset = button.width / 2 - 24;
+      const markerOffset = button.width / 2 + 18;
       button.markerLeft.setPosition(-markerOffset, 0).setAlpha(selected ? 1 : 0);
       button.markerRight.setPosition(markerOffset, 0).setAlpha(selected ? 1 : 0);
       this.tweens.add({
