@@ -382,14 +382,15 @@ export class MainMenuScene extends Phaser.Scene {
 
     if (this.awsStatusGraphics) {
       const statusColor = this.awsOnline ? 0x22c55e : 0xfbbf24;
+      const statusX = view.x + view.width - 190;
       this.awsStatusGraphics.clear();
       this.awsStatusGraphics.fillStyle(statusColor, 0.12);
-      this.awsStatusGraphics.fillRect(view.x + 18, view.y + 66, 172, 22);
+      this.awsStatusGraphics.fillRect(statusX, view.y + 66, 172, 22);
       this.awsStatusGraphics.lineStyle(1, statusColor, 0.75);
-      this.awsStatusGraphics.strokeRect(view.x + 18, view.y + 66, 172, 22);
+      this.awsStatusGraphics.strokeRect(statusX, view.y + 66, 172, 22);
     }
-    this.awsStatusDot?.setPosition(view.x + 34, view.y + 77);
-    this.awsStatusText?.setPosition(view.x + 46, view.y + 77);
+    this.awsStatusDot?.setPosition(view.x + view.width - 174, view.y + 77);
+    this.awsStatusText?.setPosition(view.x + view.width - 162, view.y + 77);
   }
 
   /** Consulta el servicio estratégico para mostrar su conexión en el menú. */
