@@ -1847,8 +1847,9 @@ export class StreetActionScene extends Phaser.Scene {
     }
   }
 
-  private createFireGrateProp(x: number, y: number, frame: number): void {
+  private createFireGrateProp(x: number, y: number, frame: number, rotation = 0): void {
     const sprite = this.addActionPropSprite(x, y, frame, 58, PROP_TEXTURE_KEYS.crater);
+    sprite.setRotation(rotation);
     const flames = this.add
       .particles(x, y - 8, FLAME_PARTICLE_TEXTURE_KEY, {
         speed: { min: 18, max: 55 },
@@ -1881,7 +1882,8 @@ export class StreetActionScene extends Phaser.Scene {
       })
       .setDepth(y + 4);
 
-    const activeFire = frame === 12 || frame === 13 || frame === 15 || frame === 16;
+    const activeFire =
+      frame === 12 || frame === 13 || frame === 15 || frame === 16 || frame === 22;
     flames.emitting = activeFire;
     smoke.emitting = activeFire || frame === 14 || frame === 17;
     const prop: ActionProp = {
@@ -1932,8 +1934,14 @@ export class StreetActionScene extends Phaser.Scene {
       );
     }
 
-    // Un complemento urbano por manzana (sin semáforo: va a esquinas).
-    this.createDecorProp(centerX + 26, top, 19 + (this.decorPropCount++ % 5));
+    // Un complemento urbano por manzana (sin semáforo ni rejilla 22:
+    // el semáforo va a esquinas y la rejilla 22 solo a la vía, junto al bordillo).
+    const decorFrames = [19, 20, 21, 23];
+    this.createDecorProp(
+      centerX + 26,
+      top,
+      decorFrames[this.decorPropCount++ % decorFrames.length]!,
+    );
 
     // Semáforo táctico solo en la esquina de acera orientada a la
     // intersección sureste de la manzana (dentro de la banda de acera,
@@ -1946,11 +1954,38 @@ export class StreetActionScene extends Phaser.Scene {
         : placementIndex % 2 === 0;
     if (shouldPlaceGrate) {
       const grateFrames = [12, 13, 14, 15, 16, 17];
-      this.createFireGrateProp(
-        centerX + 54,
-        bottom + 6,
-        grateFrames[this.gratePropCount++ % grateFrames.length]!,
-      );
+      const grateFrame =
+        grateFrames[this.gratePropCount++ % grateFrames.length]!;
+      // Alterna acera (borde inferior) y vía junto al bordillo inferior.
+      if (this.gratePropCount % 2 === 1) {
+        this.createFireGrateProp(centerX + 54, bottom + 6, grateFrame);
+      } else {
+        this.createFireGrateProp(
+          centerX + 54,
+          outer.y + outer.height + SIDEWALK_MARGIN + 26,
+          grateFrame,
+        );
+      }
+    }
+
+    // Rejilla de desagüe (frame 22): siempre en la vía, muy cerca de la
+    // acera y girada para alinearse con el bordillo (horizontal o vertical).
+    if (placementIndex % 3 === 0) {
+      if (placementIndex % 2 === 0) {
+        this.createFireGrateProp(
+          centerX,
+          outer.y + outer.height + SIDEWALK_MARGIN + 26,
+          22,
+          0,
+        );
+      } else {
+        this.createFireGrateProp(
+          outer.x + outer.width + SIDEWALK_MARGIN + 26,
+          centerY,
+          22,
+          Math.PI / 2,
+        );
+      }
     }
   }
 
