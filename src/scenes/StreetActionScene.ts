@@ -755,7 +755,7 @@ export class StreetActionScene extends Phaser.Scene {
     }
     // Captura la escala base solo fuera de una teletransportación previa.
     const age = this.time.now - this.activeRunnerBeamStartedAt;
-    if (this.player && age >= 600) {
+    if (this.player && age >= 900) {
       this.activeRunnerBaseScaleX = this.player.scaleX;
       this.activeRunnerBaseScaleY = this.player.scaleY;
     }
@@ -765,14 +765,24 @@ export class StreetActionScene extends Phaser.Scene {
   }
 
   /**
-   * Teletransporta visualmente al runner (materialización con escala/alfa)
-   * y lo deja encerrado en un tubo semitransparente verde-azuláceo que lo
-   * sigue. El tubo parpadea durante los primeros segundos y luego queda
-   * como una cápsula sutil permanente.
+   * Teletransporta visualmente al runner dentro de un tubo de luz
+   * verde-azuláceo: destello de materialización, parpadeo durante 3 s
+   * tras aparecer y apagado completo (el tubo no es permanente).
    */
   private updateActiveRunnerBeam(time: number): void {
     const beam = this.activeRunnerBeam;
     if (!beam || !this.player) {
+      return;
+    }
+
+    const age = Math.max(0, time - this.activeRunnerBeamStartedAt);
+    if (age >= 3900) {
+      beam.clear();
+      beam.setVisible(false);
+      if (!this.vehicleSystem?.isDriving && this.activeRunnerBaseScaleX > 0) {
+        this.player.setScale(this.activeRunnerBaseScaleX, this.activeRunnerBaseScaleY);
+        this.player.setAlpha(1);
+      }
       return;
     }
     beam.setVisible(true);
@@ -783,19 +793,18 @@ export class StreetActionScene extends Phaser.Scene {
     const groundY = target.y + 8;
     const tubeTopY = groundY - (driving ? 190 : 165);
     const tubeHalfWidth = driving ? 62 : 34;
-    const age = Math.max(0, time - this.activeRunnerBeamStartedAt);
 
-    // Materialización (solo a pie): escala/alfa desde el flash de llegada.
+    // Materialización: aparece desde un núcleo pequeño hasta su escala real.
     if (!driving && this.activeRunnerBaseScaleX > 0) {
-      const progress = Phaser.Math.Clamp(age / 600, 0, 1);
-      const eased = 1 - Math.pow(1 - progress, 3);
-      if (progress < 1) {
-        this.player.setScale(
-          this.activeRunnerBaseScaleX * (0.55 + 0.45 * eased),
-          this.activeRunnerBaseScaleY * (0.7 + 0.3 * eased),
-        );
-        this.player.setAlpha(0.35 + 0.65 * eased);
-      } else {
+      const progress = Phaser.Math.Clamp(age / 900, 0, 1);
+      const overshoot = 1 + 2.70158 * Math.pow(progress - 1, 3) + 1.70158 * Math.pow(progress - 1, 2);
+      const scaleFactor = 0.18 + 0.82 * overshoot;
+      this.player.setScale(
+        this.activeRunnerBaseScaleX * scaleFactor,
+        this.activeRunnerBaseScaleY * (0.5 + 0.5 * overshoot),
+      );
+      this.player.setAlpha(progress < 0.3 ? (progress / 0.3) * 0.9 : 0.9 + progress * 0.1);
+      if (progress >= 1) {
         this.player.setScale(this.activeRunnerBaseScaleX, this.activeRunnerBaseScaleY);
         this.player.setAlpha(1);
       }
@@ -803,16 +812,29 @@ export class StreetActionScene extends Phaser.Scene {
 
     const pulse = 0.92 + Math.sin(time / 150) * 0.08;
     let intensity: number;
-    if (age < 600) {
+    if (age < 900) {
       intensity = 1;
-    } else if (age < 3600) {
-      intensity = Math.sin((age - 600) / 110) > 0 ? 1 : 0.12;
     } else {
-      intensity = 0.42;
+      intensity = Math.sin((age - 900) / 110) > 0 ? 1 : 0.06;
     }
     intensity *= pulse;
 
     beam.clear();
+
+    // Onda expansiva de teletransportación en el suelo.
+    if (age < 750) {
+      const waveProgress = age / 750;
+      for (let i = 0; i < 2; i += 1) {
+        const wave = Phaser.Math.Clamp(waveProgress - i * 0.18, 0, 1);
+        beam.lineStyle(2.5, 0xa8fff3, (1 - wave) * 0.85 * intensity);
+        beam.strokeEllipse(
+          x,
+          groundY,
+          30 + wave * 150,
+          12 + wave * 54,
+        );
+      }
+    }
 
     // Relleno translúcido de la cápsula (laterales del tubo).
     beam.fillStyle(0x4ef2d8, 0.1 * intensity);
