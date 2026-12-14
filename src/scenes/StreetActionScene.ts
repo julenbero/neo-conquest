@@ -344,6 +344,8 @@ export class StreetActionScene extends Phaser.Scene {
   private resolutionNotice!: Phaser.GameObjects.Text;
   private resolutionNoticeBack!: Phaser.GameObjects.Rectangle;
   private movementDebugText!: Phaser.GameObjects.Text;
+  private sceneTitleText!: Phaser.GameObjects.Text;
+  private sceneSubtitleText!: Phaser.GameObjects.Text;
   private buildingTexturePool: string[] = [];
   private buildingChaosLevel: BuildingChaosLevel = 'stable';
   private buildingFireEffects: BuildingFireEffect[] = [];
@@ -351,6 +353,26 @@ export class StreetActionScene extends Phaser.Scene {
   private lastBuildingTextureKey: string | null = null;
   private mapSeed = 1;
   private cityLayout: CityBlockLayout[] = [];
+
+  private readonly handleResize = (gameSize: Phaser.Structs.Size): void => {
+    const { width, height } = gameSize;
+    const camera = this.cameras.main;
+    camera.setBounds(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+    camera.setViewport(0, 0, width, height);
+
+    const focus = this.vehicleSystem?.isDriving
+      ? this.vehicleSystem.sprite
+      : this.player;
+    if (focus) {
+      camera.startFollow(focus, true, 0.1, 0.1);
+    }
+
+    this.sceneTitleText?.setPosition(width / 2, 56);
+    this.sceneSubtitleText?.setPosition(width / 2, 80);
+    this.resolutionNoticeBack?.setPosition(width / 2, height / 2);
+    this.resolutionNotice?.setPosition(width / 2, height / 2);
+    this.hud?.refreshPosition();
+  };
 
   constructor() {
     super({ key: 'StreetActionScene' });
@@ -562,6 +584,9 @@ export class StreetActionScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(DEPTH_NOTICE + 1);
 
+    this.scale.on(Phaser.Scale.Events.RESIZE, this.handleResize);
+    this.handleResize(this.scale.gameSize);
+
     const handleDamage = (event: CombatDamageEvent): void => {
       this.spawnDamageText(event);
     };
@@ -587,6 +612,7 @@ export class StreetActionScene extends Phaser.Scene {
       this.events.off(COMBAT_DAMAGE_EVENT, handleDamage);
       this.events.off(PLAYER_FIRED_EVENT, handlePlayerFired);
       this.events.off(Phaser.Scenes.Events.POST_UPDATE, syncDepths);
+      this.scale.off(Phaser.Scale.Events.RESIZE, this.handleResize);
       this.saveSquadSnapshot();
       this.hud.destroy();
     });
@@ -2256,7 +2282,7 @@ export class StreetActionScene extends Phaser.Scene {
   private createSceneLabel(): void {
     const { width } = this.scale;
 
-    this.add
+    this.sceneTitleText = this.add
       .text(width / 2, 56, 'NEO-DISTRICT CONQUEST', {
         fontFamily: 'monospace',
         fontSize: '22px',
@@ -2268,7 +2294,7 @@ export class StreetActionScene extends Phaser.Scene {
       .setShadow(0, 0, this.districtPersonality.palette.accentCss, 8, true, true)
       .setDepth(DEPTH_SCENE_LABEL);
 
-    this.add
+    this.sceneSubtitleText = this.add
       .text(width / 2, 80, this.districtPersonality.tagline, {
         fontFamily: 'monospace',
         fontSize: '11px',

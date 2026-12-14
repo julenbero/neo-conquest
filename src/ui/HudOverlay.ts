@@ -1002,13 +1002,23 @@ export class HudOverlay {
     return root;
   }
 
-  /** Alinea y escala el HUD con el rectángulo real del canvas. */
+  /** Re-sincroniza el HUD con el rectángulo real del canvas (p. ej. al redimensionar). */
+  refreshPosition(): void {
+    this.syncPosition();
+  }
+
+  /** Alinea, centra y escala el HUD (diseño 1280×720) dentro del canvas. */
   private syncPosition = (): void => {
     const rect = this.canvas.getBoundingClientRect();
-    const scale = rect.width > 0 ? rect.width / HUD_WIDTH : 1;
+    const scale =
+      rect.width > 0 && rect.height > 0
+        ? Math.min(rect.width / HUD_WIDTH, rect.height / HUD_HEIGHT)
+        : 1;
+    const width = HUD_WIDTH * scale;
+    const height = HUD_HEIGHT * scale;
 
-    this.root.style.left = `${rect.left}px`;
-    this.root.style.top = `${rect.top}px`;
+    this.root.style.left = `${rect.left + (rect.width - width) / 2}px`;
+    this.root.style.top = `${rect.top + (rect.height - height) / 2}px`;
     this.root.style.transform = `scale(${scale})`;
   };
 }

@@ -5,11 +5,11 @@ import { StreetActionScene } from './scenes/StreetActionScene';
 const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
   parent: 'app',
-  width: 1280,
-  height: 720,
-  backgroundColor: '#0b0f19',
+  width: window.innerWidth || 1280,
+  height: window.innerHeight || 720,
+  backgroundColor: '#070b14',
   scale: {
-    mode: Phaser.Scale.FIT,
+    mode: Phaser.Scale.RESIZE,
     autoCenter: Phaser.Scale.CENTER_BOTH,
   },
   physics: {

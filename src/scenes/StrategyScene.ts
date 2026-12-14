@@ -478,9 +478,10 @@ export class StrategyScene extends Phaser.Scene {
 
   private drawBackground(): void {
     const bg = this.add.graphics().setDepth(0);
+    const { width, height } = this.scale;
 
     bg.fillStyle(0x04070f, 1);
-    bg.fillRect(0, 0, 1280, 720);
+    bg.fillRect(0, 0, width, height);
 
     // Halo suave detrás de la zona del mapa.
     bg.fillStyle(0x0e7490, 0.06);
@@ -488,20 +489,20 @@ export class StrategyScene extends Phaser.Scene {
 
     // Cuadrícula menor.
     bg.lineStyle(1, 0x22d3ee, 0.045);
-    for (let x = 0; x <= 1280; x += 32) {
-      bg.lineBetween(x, 0, x, 720);
+    for (let x = 0; x <= width; x += 32) {
+      bg.lineBetween(x, 0, x, height);
     }
-    for (let y = 0; y <= 720; y += 32) {
-      bg.lineBetween(0, y, 1280, y);
+    for (let y = 0; y <= height; y += 32) {
+      bg.lineBetween(0, y, width, y);
     }
 
     // Cuadrícula mayor.
     bg.lineStyle(1, 0x22d3ee, 0.09);
-    for (let x = 0; x <= 1280; x += 160) {
-      bg.lineBetween(x, 0, x, 720);
+    for (let x = 0; x <= width; x += 160) {
+      bg.lineBetween(x, 0, x, height);
     }
-    for (let y = 0; y <= 720; y += 160) {
-      bg.lineBetween(0, y, 1280, y);
+    for (let y = 0; y <= height; y += 160) {
+      bg.lineBetween(0, y, width, y);
     }
 
     // Marco del mapa táctico.
