@@ -41,6 +41,12 @@ const PLAYER_FALLBACK_COLOR = '#94a3b8';
 /** Puntos de acción que se reparten al entrar al mapa (un turno). */
 const REINFORCEMENT_POINTS_PER_TURN = 3;
 
+/** Coste mínimo de una operación estratégica (incursión). */
+const MIN_OPERATION_COST = 100;
+
+const LOOT_REGISTRY_KEY = 'ndc-pickup-credits';
+const LOOT_TRANSFERRED_REGISTRY_KEY = 'ndc-loot-transferred';
+
 /** Guarnición inicial al conquistar un distrito. */
 const CONQUERED_GARRISON = 4;
 
@@ -385,6 +391,12 @@ export class StrategyScene extends Phaser.Scene {
   private troopsText!: Phaser.GameObjects.Text;
   private creditsText!: Phaser.GameObjects.Text;
   private campaignCredits = 5000;
+  private transferredLootCredits = 0;
+  private bankruptcyActive = false;
+  private bankruptcyBack!: Phaser.GameObjects.Rectangle;
+  private bankruptcyTitle!: Phaser.GameObjects.Text;
+  private bankruptcySummary!: Phaser.GameObjects.Text;
+  private bankruptcyRestartButton!: ActionButton;
   private sourceChip!: Phaser.GameObjects.Rectangle;
   private sourceDot!: Phaser.GameObjects.Arc;
   private sourceText!: Phaser.GameObjects.Text;
@@ -465,6 +477,11 @@ export class StrategyScene extends Phaser.Scene {
     // Copia intacta para poder reiniciar la campaña.
     this.initialDistricts = INITIAL_DISTRICTS;
     this.campaignCredits = this.mapData.meta.startingCredits;
+    const transferredLoot = this.registry.get(LOOT_TRANSFERRED_REGISTRY_KEY) as unknown;
+    this.transferredLootCredits =
+      typeof transferredLoot === 'number' && Number.isFinite(transferredLoot)
+        ? Math.max(0, Math.floor(transferredLoot))
+        : 0;
 
     this.drawBackground();
     this.createHeader();
@@ -486,6 +503,7 @@ export class StrategyScene extends Phaser.Scene {
     this.createActionsPanel();
     this.createLegend();
     this.createFooter();
+    this.createBankruptcyPanel();
 
     const initial =
       this.mapData.districts.find((district) =>
@@ -1785,6 +1803,20 @@ export class StrategyScene extends Phaser.Scene {
       return;
     }
 
+    // Transfiere una sola vez el botín recogido en la raid de acción.
+    const lootTotalRaw = this.registry.get(LOOT_REGISTRY_KEY) as unknown;
+    const lootTotal =
+      typeof lootTotalRaw === 'number' && Number.isFinite(lootTotalRaw)
+        ? Math.max(0, Math.floor(lootTotalRaw))
+        : 0;
+    const lootDelta = Math.max(0, lootTotal - this.transferredLootCredits);
+    if (lootDelta > 0) {
+      this.campaignCredits += lootDelta;
+      this.transferredLootCredits = lootTotal;
+      this.registry.set(LOOT_TRANSFERRED_REGISTRY_KEY, lootTotal);
+      this.updateCreditsDisplay();
+    }
+
     if (result.conquered) {
       const playerFaction = this.mapData.factions.find(
         (faction) => faction.isPlayer,
@@ -1817,10 +1849,22 @@ export class StrategyScene extends Phaser.Scene {
     this.lastAction = `incursión ${this.shortCode(district)} ${
       result.conquered ? 'victoriosa' : 'fallida'
     }`;
+
+    if (lootDelta > 0) {
+      this.panelHint
+        .setText(`Botín de raid transferido: +${lootDelta}¢`)
+        .setColor('#4ade80');
+    }
+    this.checkBankruptcy();
   }
 
   /** Restaura distritos, puntos y escuadrón al estado inicial del JSON. */
   private restartCampaign(): void {
+    this.hideBankruptcyPanel();
+    this.transferredLootCredits = 0;
+    this.registry.remove(LOOT_REGISTRY_KEY);
+    this.registry.remove(LOOT_TRANSFERRED_REGISTRY_KEY);
+
     const initialById = new Map(
       this.initialDistricts.map((district) => [district.id, district]),
     );
@@ -1921,6 +1965,120 @@ export class StrategyScene extends Phaser.Scene {
     });
   }
 
+  /** Ingresos por turno: suma de distritos propios con su bonificación. */
+  private calculateTurnIncome(): number {
+    const playerFaction = this.mapData.factions.find((faction) => faction.isPlayer);
+    if (!playerFaction) {
+      return 0;
+    }
+
+    return this.mapData.districts
+      .filter((district) => district.owner === playerFaction.id)
+      .reduce(
+        (sum, district) =>
+          sum + Math.round(district.income * (1 + Math.max(0, district.bonusValue))),
+        0,
+      );
+  }
+
+  /** Derrota solo si no hay fondos ni ingresos/fuerzas capaces de recuperarlos. */
+  private evaluateBankruptcy(): boolean {
+    if (this.campaignCredits >= MIN_OPERATION_COST) {
+      return false;
+    }
+
+    const playerFaction = this.mapData.factions.find((faction) => faction.isPlayer);
+    const ownedDistricts = playerFaction
+      ? this.mapData.districts.filter((district) => district.owner === playerFaction.id)
+      : [];
+    const projectedIncome = this.calculateTurnIncome();
+
+    return ownedDistricts.length === 0 || projectedIncome <= MIN_OPERATION_COST;
+  }
+
+  private checkBankruptcy(): boolean {
+    if (this.bankruptcyActive) {
+      return true;
+    }
+    if (!this.evaluateBankruptcy()) {
+      return false;
+    }
+
+    this.bankruptcyActive = true;
+    const playerFaction = this.mapData.factions.find((faction) => faction.isPlayer);
+    const ownedDistricts = playerFaction
+      ? this.mapData.districts.filter((district) => district.owner === playerFaction.id)
+      : [];
+    const projectedIncome = this.calculateTurnIncome();
+    this.bankruptcySummary.setText(
+      `Fondos: ${this.campaignCredits}¢ · Ingreso por ciclo: ${projectedIncome}¢ · Distritos propios: ${ownedDistricts.length}\n` +
+        'Sin créditos para financiar incursiones ni ingresos suficientes para recuperarse.',
+    );
+    this.bankruptcyBack.setVisible(true);
+    this.bankruptcyTitle.setVisible(true);
+    this.bankruptcySummary.setVisible(true);
+    this.bankruptcyRestartButton.background.setVisible(true);
+    this.bankruptcyRestartButton.label.setVisible(true);
+    return true;
+  }
+
+  private hideBankruptcyPanel(): void {
+    this.bankruptcyActive = false;
+    this.bankruptcyBack?.setVisible(false);
+    this.bankruptcyTitle?.setVisible(false);
+    this.bankruptcySummary?.setVisible(false);
+    this.bankruptcyRestartButton?.background.setVisible(false);
+    this.bankruptcyRestartButton?.label.setVisible(false);
+  }
+
+  /** Panel de fin de campaña por bancarrota, con reinicio directo. */
+  private createBankruptcyPanel(): void {
+    this.bankruptcyBack = this.add
+      .rectangle(640, 360, 620, 250, 0x0b1220, 0.97)
+      .setStrokeStyle(2, 0xef4444, 0.95)
+      .setDepth(90)
+      .setInteractive();
+    this.bankruptcyBack.setVisible(false);
+
+    this.bankruptcyTitle = this.add
+      .text(640, 272, 'CAMPAÑA FINALIZADA — SIN FONDOS OPERATIVOS', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '17px',
+        color: '#f87171',
+        fontStyle: 'bold',
+        align: 'center',
+      })
+      .setOrigin(0.5)
+      .setDepth(91)
+      .setVisible(false);
+
+    this.bankruptcySummary = this.add
+      .text(640, 318, '', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '12px',
+        color: '#e2e8f0',
+        align: 'center',
+        wordWrap: { width: 540 },
+      })
+      .setOrigin(0.5, 0)
+      .setDepth(91)
+      .setVisible(false);
+
+    this.bankruptcyRestartButton = this.createButton(
+      640,
+      438,
+      300,
+      42,
+      'REINICIAR CAMPAÑA',
+      0xef4444,
+      true,
+      () => this.restartCampaign(),
+      '13px',
+    );
+    this.bankruptcyRestartButton.background.setDepth(92).setVisible(false);
+    this.bankruptcyRestartButton.label.setDepth(93).setVisible(false);
+  }
+
   /** Procesa el turno rival y refresca el mapa y los puntos de acción. */
   private async endTurn(): Promise<void> {
     if (this.factionTurnPending) {
@@ -1933,6 +2091,10 @@ export class StrategyScene extends Phaser.Scene {
       .setText('Consultando a las facciones rivales...')
       .setColor('#fbbf24');
 
+    const income = this.calculateTurnIncome();
+    this.campaignCredits += income;
+    this.updateCreditsDisplay();
+
     try {
       const result = await processFactionTurn(
         this.mapData.districts,
@@ -1944,7 +2106,9 @@ export class StrategyScene extends Phaser.Scene {
       this.updatePointsDisplay();
       this.setIntel(result.intelMessage, result.source);
       this.panelHint
-        .setText('Turno rival completado · puntos restaurados.')
+        .setText(
+          `Ingresos del turno: +${income.toLocaleString('es-ES')}¢ · Turno rival completado · puntos restaurados.`,
+        )
         .setColor('#34d399');
     } catch {
       this.panelHint
@@ -1953,6 +2117,7 @@ export class StrategyScene extends Phaser.Scene {
     } finally {
       this.factionTurnPending = false;
       this.turnButton.label.setText('TURN CYCLE');
+      this.checkBankruptcy();
     }
   }
 
