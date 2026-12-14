@@ -879,9 +879,12 @@ export class StrategyScene extends Phaser.Scene {
       const code = this.add
         .text(center.x, center.y - 42, this.shortCode(district), {
           fontFamily: FONT_FAMILY,
-          fontSize: '9px',
-          letterSpacing: 2,
+          fontSize: '11px',
+          fontStyle: 'bold',
+          letterSpacing: 1,
           color: toCss(color),
+          backgroundColor: '#050a14',
+          padding: { x: 5, y: 2 },
         })
         .setOrigin(0.5)
         .setDepth(8);
@@ -2346,8 +2349,10 @@ export class StrategyScene extends Phaser.Scene {
   }
 
   private shortCode(district: District): string {
-    const match = /^d(\d+)_/i.exec(district.id);
-    return match ? `D${match[1]}` : district.id.slice(0, 3).toUpperCase();
+    const sectorMatch = /Sector\s*(\d+)/i.exec(district.name);
+    const idMatch = /^d(\d+)_/i.exec(district.id);
+    const number = sectorMatch?.[1] ?? idMatch?.[1];
+    return number ? `S${number.padStart(2, '0')}` : district.id.slice(0, 2).toUpperCase();
   }
 
   private shortCodeById(id: string): string {
