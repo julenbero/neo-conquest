@@ -64,6 +64,27 @@ const MAX_ACTIVE_BUILDING_FIRE_EFFECTS = 18;
 /** Intervalo de actualización de la selección de emisores, en ms. */
 const BUILDING_FIRE_UPDATE_INTERVAL_MS = 220;
 
+type ActionPropKind = 'lamp' | 'hydrant' | 'grate' | 'decor';
+
+interface ActionProp {
+  sprite: Phaser.GameObjects.Image;
+  kind: ActionPropKind;
+  hp: number;
+  maxHp: number;
+  frame: number;
+  cone?: Phaser.GameObjects.Graphics;
+  glow?: Phaser.GameObjects.Ellipse;
+  flames?: Phaser.GameObjects.Particles.ParticleEmitter;
+  smoke?: Phaser.GameObjects.Particles.ParticleEmitter;
+  water?: Phaser.GameObjects.Particles.ParticleEmitter;
+  sparks?: Phaser.GameObjects.Particles.ParticleEmitter;
+  leaking: boolean;
+  activeFire: boolean;
+  sparksUntil: number;
+  lastDamageAt: number;
+  nextBurnAt: number;
+}
+
 interface BuildingFireEffect {
   x: number;
   y: number;
@@ -351,6 +372,8 @@ export class StreetActionScene extends Phaser.Scene {
   private buildingTexturePool: string[] = [];
   private buildingChaosLevel: BuildingChaosLevel = 'stable';
   private buildingFireEffects: BuildingFireEffect[] = [];
+  private actionProps: ActionProp[] = [];
+  private actionPropTargets!: Phaser.Physics.Arcade.StaticGroup;
   private nextBuildingFireEffectsAt = 0;
   private lastBuildingTextureKey: string | null = null;
   private mapSeed = 1;
@@ -435,6 +458,11 @@ export class StreetActionScene extends Phaser.Scene {
    */
   preload(): void {
     preloadExternalSprites(this);
+    this.load.spritesheet(
+      'action_props',
+      'assets/sprites/action_props_grid.png',
+      { frameWidth: 448, frameHeight: 378 },
+    );
   }
 
   create(): void {
@@ -448,6 +476,8 @@ export class StreetActionScene extends Phaser.Scene {
     this.cityLayout = this.generateCityLayout();
     this.drawGround();
     this.buildings = this.physics.add.staticGroup();
+    this.actionPropTargets = this.physics.add.staticGroup();
+    this.actionProps = [];
     this.createCityBlocks();
 
     // Jugador en una posición aleatoria despejada de cada distrito.
@@ -461,6 +491,10 @@ export class StreetActionScene extends Phaser.Scene {
     // El pool de balas y los edificios ya existen: registramos el collider aquí.
     this.weaponSystem = new WeaponSystem(this, this.player);
     this.weaponSystem.registerBuildingCollisions(this.buildings);
+    this.weaponSystem.registerTargetCollisions(
+      this.actionPropTargets,
+      (target, hit) => this.damageActionProp(target, hit.damage),
+    );
 
     // Recupera HP/escudo/munición de la incursión anterior, si la hay.
     this.applySquadSnapshot();
@@ -477,6 +511,17 @@ export class StreetActionScene extends Phaser.Scene {
       this.buildings,
       vehicleSpawn.x,
       vehicleSpawn.y,
+    );
+
+    this.physics.add.overlap(
+      this.vehicleSystem.sprite,
+      this.actionPropTargets,
+      (vehicleObject, propObject) => {
+        void vehicleObject;
+        if (this.vehicleSystem.speed > 150) {
+          this.damageActionProp(propObject as unknown as Phaser.GameObjects.GameObject, 25);
+        }
+      },
     );
 
     // El jugador no puede atravesar el vehículo cuando va a pie.
@@ -539,6 +584,15 @@ export class StreetActionScene extends Phaser.Scene {
       this.buildings,
       enemyCount,
       (preferred, margin) => this.findOpenWorldPosition(preferred, margin),
+      () =>
+        this.actionProps
+          .filter((prop) => prop.kind === 'hydrant' && prop.leaking)
+          .map((prop) => ({
+            x: prop.sprite.x,
+            y: prop.sprite.y,
+            radius: 95,
+            factor: 0.55,
+          })),
     );
     this.weaponSystem.registerTargetCollisions(
       this.enemyAiSystem.enemyGroup,
@@ -651,6 +705,7 @@ export class StreetActionScene extends Phaser.Scene {
     this.enemyAiSystem.update(delta);
     this.crowdSystem?.update(_time, delta);
     this.pickupSystem?.update(_time);
+    this.updateActionProps(_time);
     this.helicopterSystem?.update(_time, delta);
     this.updateBuildingFireEffects(_time);
     this.updateHud();
@@ -1607,7 +1662,218 @@ export class StreetActionScene extends Phaser.Scene {
     }
   }
 
-  /** Farolas, hidrantes y señales en los bordes de la manzana generada. */
+  private hasActionPropsSheet(): boolean {
+    return this.textures.exists('action_props');
+  }
+
+  /** Crea un sprite de utilería (rejilla nueva o respaldo procedural). */
+  private addActionPropSprite(
+    x: number,
+    y: number,
+    frame: number,
+    displayHeight: number,
+    fallbackKey: string,
+  ): Phaser.GameObjects.Image {
+    if (this.hasActionPropsSheet()) {
+      const sprite = this.physics.add.staticImage(x, y, 'action_props', frame);
+      sprite.setOrigin(0.5, 0.9);
+      sprite.setDisplaySize(displayHeight * (448 / 378), displayHeight);
+      sprite.setDepth(y);
+      return sprite;
+    }
+    const sprite = this.add.image(x, y, fallbackKey);
+    sprite.setOrigin(0.5, 0.9);
+    sprite.setDepth(y);
+    return sprite;
+  }
+
+  private createLampProp(x: number, y: number, frame: number): void {
+    const sprite = this.addActionPropSprite(x, y, frame, 72, PROP_TEXTURE_KEYS.farola);
+    const cone = this.add.graphics().setDepth(y - 2);
+    cone.fillStyle(0xffd166, 0.1);
+    cone.fillTriangle(x, y - 52, x - 36, y + 3, x + 36, y + 3);
+    cone.setBlendMode(Phaser.BlendModes.ADD);
+    const glow = this.add
+      .ellipse(x, y + 3, 74, 26, 0xffd166, 0.16)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(y - 1);
+    const sparks = this.add
+      .particles(x, y - 44, FLAME_PARTICLE_TEXTURE_KEY, {
+        speed: { min: 15, max: 65 },
+        angle: { min: 250, max: 290 },
+        lifespan: { min: 250, max: 650 },
+        quantity: 1,
+        frequency: 90,
+        scale: { start: 0.45, end: 0.1 },
+        alpha: { start: 0.95, end: 0 },
+        tint: [0xffb703, 0xff6b00, 0xffe08a],
+        blendMode: Phaser.BlendModes.ADD,
+        maxAliveParticles: 10,
+        emitting: false,
+      })
+      .setDepth(y + 3);
+
+    if (frame === 3) {
+      this.tweens.add({
+        targets: [cone, glow],
+        alpha: { from: 0.45, to: 1 },
+        duration: 180,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
+    }
+
+    const prop: ActionProp = {
+      sprite,
+      kind: 'lamp',
+      hp: 30,
+      maxHp: 30,
+      frame,
+      cone,
+      glow,
+      sparks,
+      leaking: false,
+      activeFire: false,
+      sparksUntil: 0,
+      lastDamageAt: 0,
+      nextBurnAt: 0,
+    };
+    sprite.setData('actionProp', prop);
+    if (this.hasActionPropsSheet()) {
+      this.actionPropTargets.add(sprite);
+    }
+    this.actionProps.push(prop);
+  }
+
+  private createHydrantProp(x: number, y: number, frame: number): void {
+    const sprite = this.addActionPropSprite(x, y, frame, 54, PROP_TEXTURE_KEYS.hidrante);
+    const water = this.add
+      .particles(x, y - 20, SMOKE_PARTICLE_TEXTURE_KEY, {
+        speedX: { min: -95, max: 95 },
+        speedY: { min: -85, max: -15 },
+        gravityY: 260,
+        lifespan: { min: 350, max: 750 },
+        quantity: 1,
+        frequency: 55,
+        scale: { start: 0.3, end: 0.55 },
+        alpha: { start: 0.75, end: 0 },
+        tint: [0x7dd3fc, 0xe0f2fe, 0x38bdf8],
+        blendMode: Phaser.BlendModes.NORMAL,
+        maxAliveParticles: 20,
+        emitting: false,
+      })
+      .setDepth(y + 3);
+
+    const prop: ActionProp = {
+      sprite,
+      kind: 'hydrant',
+      hp: 40,
+      maxHp: 40,
+      frame,
+      water,
+      leaking: false,
+      activeFire: false,
+      sparksUntil: 0,
+      lastDamageAt: 0,
+      nextBurnAt: 0,
+    };
+    sprite.setData('actionProp', prop);
+    if (this.hasActionPropsSheet()) {
+      this.actionPropTargets.add(sprite);
+    }
+    this.actionProps.push(prop);
+  }
+
+  private createDecorProp(x: number, y: number, frame: number): void {
+    const sprite = this.addActionPropSprite(x, y, frame, 62, PROP_TEXTURE_KEYS.senal);
+    const prop: ActionProp = {
+      sprite,
+      kind: 'decor',
+      hp: 9999,
+      maxHp: 9999,
+      frame,
+      leaking: false,
+      activeFire: false,
+      sparksUntil: 0,
+      lastDamageAt: 0,
+      nextBurnAt: 0,
+    };
+    sprite.setData('actionProp', prop);
+    this.actionProps.push(prop);
+
+    if (frame === 23 && this.hasActionPropsSheet()) {
+      prop.sparks = this.add
+        .particles(x, y - 26, FLAME_PARTICLE_TEXTURE_KEY, {
+          speed: { min: 20, max: 80 },
+          angle: { min: 240, max: 300 },
+          lifespan: { min: 200, max: 550 },
+          quantity: 1,
+          frequency: 110,
+          scale: { start: 0.4, end: 0.1 },
+          alpha: { start: 0.95, end: 0 },
+          tint: [0xffb703, 0xffe08a],
+          blendMode: Phaser.BlendModes.ADD,
+          maxAliveParticles: 10,
+          emitting: true,
+        })
+        .setDepth(y + 3);
+    }
+  }
+
+  private createFireGrateProp(x: number, y: number, frame: number): void {
+    const sprite = this.addActionPropSprite(x, y, frame, 58, PROP_TEXTURE_KEYS.crater);
+    const flames = this.add
+      .particles(x, y - 8, FLAME_PARTICLE_TEXTURE_KEY, {
+        speed: { min: 18, max: 55 },
+        angle: { min: 250, max: 290 },
+        lifespan: { min: 300, max: 750 },
+        quantity: 1,
+        frequency: 80,
+        scale: { start: 0.8, end: 0.15 },
+        alpha: { start: 0.95, end: 0 },
+        tint: [0xff3b1f, 0xff6b00, 0xffb703, 0xffe08a],
+        blendMode: Phaser.BlendModes.ADD,
+        gravityY: -20,
+        maxAliveParticles: 12,
+        emitting: true,
+      })
+      .setDepth(y + 3);
+    const smoke = this.add
+      .particles(x, y - 18, SMOKE_PARTICLE_TEXTURE_KEY, {
+        speed: { min: 5, max: 18 },
+        angle: { min: 252, max: 288 },
+        lifespan: { min: 1500, max: 3000 },
+        quantity: 1,
+        frequency: 260,
+        scale: { start: 0.6, end: 1.9 },
+        alpha: { start: 0.4, end: 0 },
+        tint: [0x2f3742, 0x59636f, 0x8a939e],
+        blendMode: Phaser.BlendModes.NORMAL,
+        maxAliveParticles: 14,
+        emitting: true,
+      })
+      .setDepth(y + 4);
+
+    const prop: ActionProp = {
+      sprite,
+      kind: 'grate',
+      hp: 9999,
+      maxHp: 9999,
+      frame,
+      flames,
+      smoke,
+      leaking: false,
+      activeFire: true,
+      sparksUntil: 0,
+      lastDamageAt: 0,
+      nextBurnAt: 0,
+    };
+    sprite.setData('actionProp', prop);
+    this.actionProps.push(prop);
+  }
+
+  /** Farolas, hidrantes, complementos y alcantarillas en los bordes de la manzana. */
   private placeBlockProps(layout: CityBlockLayout): void {
     const { outer, row, col } = layout;
     const centerX = outer.x + outer.width / 2;
@@ -1618,25 +1884,21 @@ export class StreetActionScene extends Phaser.Scene {
     const bottom = outer.y + outer.height + SIDEWALK_MARGIN - 8;
 
     if ((row + col) % 2 === 0) {
-      const x = left;
-      const y = centerY - 34;
-      this.addProp(PROP_TEXTURE_KEYS.farola, x, y);
-      this.add
-        .ellipse(x, y + 2, 78, 50, 0xffd166, 0.05)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setDepth(1);
+      const frame =
+        (row * 3 + col) % 4 === 0 ? 3 : col % 2 === 0 ? 0 : 1;
+      this.createLampProp(left, centerY - 34, frame);
+      const glow = this.actionProps[this.actionProps.length - 1]?.glow;
+      void glow;
     }
 
     if ((row + col) % 3 === 0) {
-      this.addProp(PROP_TEXTURE_KEYS.hidrante, right, centerY + 44);
+      const frame = [6, 7, 8][(row * 2 + col) % 3]!;
+      this.createHydrantProp(right, centerY + 44, frame);
     }
 
     if ((row * 2 + col) % 4 === 0) {
-      this.addProp(
-        PROP_TEXTURE_KEYS.senal,
-        centerX + 26,
-        top,
-      );
+      const frame = 18 + ((row + col * 2) % 6);
+      this.createDecorProp(centerX + 26, top, frame);
     }
 
     const hasChaosDebris =
@@ -1646,44 +1908,121 @@ export class StreetActionScene extends Phaser.Scene {
           ? (row * 2 + col) % 5 === 0
           : false;
     if (hasChaosDebris || (row * 5 + col * 3) % 13 === 4) {
-      const x = centerX + 54;
-      const y = bottom + 6;
-      this.add
-        .image(x, y, PROP_TEXTURE_KEYS.crater)
-        .setOrigin(0.5)
-        .setDepth(1);
-
-      const flame = this.addProp(
-        PROP_TEXTURE_KEYS.fuego,
-        x + 8,
-        y - 4,
-        0.9,
-      );
-      this.tweens.add({
-        targets: flame,
-        alpha: { from: 0.6, to: 1 },
-        scaleX: { from: 0.8, to: 1.05 },
-        scaleY: { from: 0.85, to: 1.12 },
-        duration: 520,
-        yoyo: true,
-        repeat: -1,
-        ease: 'Sine.easeInOut',
-      });
+      const frame = [12, 13, 16][(row * 2 + col) % 3]!;
+      this.createFireGrateProp(centerX + 54, bottom + 6, frame);
     }
   }
 
-  /** Añade un prop anclado por la base y ordenado por su posición Y. */
-  private addProp(
-    key: string,
-    x: number,
-    y: number,
-    scale = 1,
-  ): Phaser.GameObjects.Image {
-    return this.add
-      .image(x, y, key)
-      .setOrigin(0.5, 0.9)
-      .setScale(scale)
-      .setDepth(y);
+  /** Daño a postes/hidrantes por balas o atropello: cambian de frame/estado. */
+  private damageActionProp(target: Phaser.GameObjects.GameObject, damage: number): void {
+    const prop = target.getData('actionProp') as ActionProp | undefined;
+    if (!prop || !Number.isFinite(damage) || damage <= 0) {
+      return;
+    }
+
+    const now = this.time.now;
+    if (now - prop.lastDamageAt < 250 || prop.hp <= 0) {
+      return;
+    }
+    prop.lastDamageAt = now;
+    prop.hp = Math.max(0, prop.hp - damage);
+
+    if (prop.kind === 'lamp') {
+      if (prop.hp <= 0) {
+        if (this.hasActionPropsSheet()) {
+          prop.sprite.setFrame(5);
+        }
+        prop.cone?.setVisible(false);
+        prop.glow?.setVisible(false);
+        if (prop.sparks) prop.sparks.emitting = false;
+        prop.sprite.setTint(0x64748b);
+      } else if (prop.hp <= prop.maxHp / 2) {
+        if (this.hasActionPropsSheet()) {
+          prop.sprite.setFrame(4);
+        }
+        prop.sparksUntil = now + 2500;
+        if (prop.sparks) prop.sparks.emitting = true;
+      }
+      return;
+    }
+
+    if (prop.kind === 'hydrant') {
+      if (prop.hp <= 0) {
+        this.startHydrantLeak(prop, true);
+      } else if (prop.hp <= prop.maxHp / 2 && !prop.leaking) {
+        this.startHydrantLeak(prop, false);
+      }
+    }
+  }
+
+  private startHydrantLeak(prop: ActionProp, broken: boolean): void {
+    prop.leaking = true;
+    if (this.hasActionPropsSheet()) {
+      prop.sprite.setFrame(broken ? 11 : 10);
+    }
+    if (prop.water) {
+      prop.water.emitting = true;
+    }
+    this.extinguishNearbyFires(prop.sprite.x, prop.sprite.y, 220);
+  }
+
+  /** El agua del hidrante apaga las alcantarillas cercanas. */
+  private extinguishNearbyFires(x: number, y: number, radius: number): void {
+    for (const prop of this.actionProps) {
+      if (prop.kind !== 'grate' || !prop.activeFire) {
+        continue;
+      }
+      if (Phaser.Math.Distance.Between(x, y, prop.sprite.x, prop.sprite.y) > radius) {
+        continue;
+      }
+      prop.activeFire = false;
+      if (this.hasActionPropsSheet()) {
+        prop.sprite.setFrame(14);
+      }
+      if (prop.flames) prop.flames.emitting = false;
+      if (prop.smoke) prop.smoke.emitting = false;
+    }
+  }
+
+  /** Quemaduras periódicas y apagado de chispas de postes dañados. */
+  private updateActionProps(time: number): void {
+    for (const prop of this.actionProps) {
+      if (prop.sparks && prop.sparksUntil > 0 && time >= prop.sparksUntil) {
+        prop.sparks.emitting = false;
+        prop.sparksUntil = 0;
+      }
+      if (prop.kind !== 'grate' || !prop.activeFire || time < prop.nextBurnAt) {
+        continue;
+      }
+      prop.nextBurnAt = time + 650;
+
+      const radiusX = Math.max(18, prop.sprite.displayWidth * 0.32);
+      const radiusY = Math.max(10, prop.sprite.displayHeight * 0.22);
+      const inside = (x: number, y: number): boolean => {
+        const dx = (x - prop.sprite.x) / radiusX;
+        const dy = (y - prop.sprite.y) / radiusY;
+        return dx * dx + dy * dy <= 1;
+      };
+
+      if (
+        !this.vehicleSystem.isDriving &&
+        inside(this.player.x, this.player.y)
+      ) {
+        this.player.takeDamage(6);
+      }
+      if (
+        this.vehicleSystem.isDriving &&
+        inside(this.vehicleSystem.sprite.x, this.vehicleSystem.sprite.y)
+      ) {
+        this.vehicleSystem.takeDamage(5);
+      }
+      for (const child of this.enemyAiSystem.enemyGroup.getChildren()) {
+        const enemy = child as Phaser.GameObjects.Image;
+        if (inside(enemy.x, enemy.y)) {
+          this.enemyAiSystem.applyBulletDamage(enemy, 6, false);
+        }
+      }
+    }
   }
 
   /**

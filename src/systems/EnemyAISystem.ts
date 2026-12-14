@@ -300,6 +300,12 @@ export class EnemyAISystem {
     preferred: { x: number; y: number },
     margin: number,
   ) => { x: number; y: number };
+  private readonly getSlowZones?: () => ReadonlyArray<{
+    x: number;
+    y: number;
+    radius: number;
+    factor: number;
+  }>;
   private readonly enemies: Phaser.Physics.Arcade.Group;
   private readonly bullets: Phaser.Physics.Arcade.Group;
   private readonly initialEnemyCount: number;
@@ -314,12 +320,19 @@ export class EnemyAISystem {
       preferred: { x: number; y: number },
       margin: number,
     ) => { x: number; y: number },
+    getSlowZones?: () => ReadonlyArray<{
+      x: number;
+      y: number;
+      radius: number;
+      factor: number;
+    }>,
   ) {
     this.scene = scene;
     this.player = player;
     this.vehicleSystem = vehicleSystem;
     this.buildings = buildings;
     this.findOpenPosition = findOpenPosition;
+    this.getSlowZones = getSlowZones;
 
     EnemyAISystem.ensureBulletTexture(scene);
 
@@ -717,7 +730,16 @@ export class EnemyAISystem {
     enemy.velocity.x += deltaX;
     enemy.velocity.y += deltaY;
 
-    enemy.setVelocity(enemy.velocity.x, enemy.velocity.y);
+    let slowFactor = 1;
+    for (const zone of this.getSlowZones?.() ?? []) {
+      if (
+        Phaser.Math.Distance.Between(enemy.x, enemy.y, zone.x, zone.y) <=
+        zone.radius
+      ) {
+        slowFactor = Math.min(slowFactor, Phaser.Math.Clamp(zone.factor, 0.1, 1));
+      }
+    }
+    enemy.setVelocity(enemy.velocity.x * slowFactor, enemy.velocity.y * slowFactor);
     enemy.setRotation(0);
     const bodyVelocityX =
       (enemy.body as Phaser.Physics.Arcade.Body | null)?.velocity.x ??
