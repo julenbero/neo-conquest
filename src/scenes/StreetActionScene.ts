@@ -1694,6 +1694,7 @@ export class StreetActionScene extends Phaser.Scene {
       const sprite = this.physics.add.staticImage(x, y, 'action_props', frame);
       sprite.setOrigin(0.5, 0.9);
       sprite.setDisplaySize(displayHeight * (448 / 378), displayHeight);
+      sprite.refreshBody();
       sprite.setDepth(y);
       return sprite;
     }
