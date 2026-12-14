@@ -689,6 +689,7 @@ export class StreetActionScene extends Phaser.Scene {
 
     // Tras la física del frame, ajusta el Y-sorting con la posición final.
     const syncDepths = (): void => {
+      this.applyActiveRunnerDropOffset();
       this.player.setDepth(this.player.y);
       this.vehicleSystem.sprite.setDepth(this.vehicleSystem.sprite.y);
       this.enemyAiSystem.syncDepths();
@@ -756,10 +757,32 @@ export class StreetActionScene extends Phaser.Scene {
     this.updateActiveRunnerBeam(this.time.now);
   }
 
+  /** Desplazamiento vertical del descenso en tubo (0 = ya en el suelo). */
+  private activeRunnerDropOffset(): number {
+    const age = this.time.now - this.activeRunnerBeamStartedAt;
+    const duration = 900;
+    if (age < 0 || age >= duration) {
+      return 0;
+    }
+    const progress = age / duration;
+    const eased = 1 - Math.pow(1 - progress, 3);
+    return 170 * (1 - eased);
+  }
+
+  /** Aplica el offset de caída tras la física, sin mover el cuerpo. */
+  private applyActiveRunnerDropOffset(): void {
+    if (this.vehicleSystem?.isDriving) {
+      return;
+    }
+    const offset = this.activeRunnerDropOffset();
+    if (offset > 0) {
+      this.player.setY(this.player.y - offset);
+    }
+  }
+
   /**
-   * Dibuja el cono de luz verde-azul desde el cielo hasta el personaje
-   * activo (o el vehículo si está conduciendo), con pulso y desvanecimiento
-   * a un marcador sutil tras unos dos segundos.
+   * Dibuja el tubo de luz desde el cielo: el personaje desciende por él y,
+   * al tocar el suelo, el haz se apaga por completo.
    */
   private updateActiveRunnerBeam(time: number): void {
     const beam = this.activeRunnerBeam;
@@ -767,29 +790,46 @@ export class StreetActionScene extends Phaser.Scene {
       return;
     }
 
+    const age = Math.max(0, time - this.activeRunnerBeamStartedAt);
+    if (age >= 1400) {
+      beam.clear();
+      beam.setVisible(false);
+      return;
+    }
+    beam.setVisible(true);
+
     const target = this.vehicleSystem?.isDriving
       ? this.vehicleSystem.sprite
       : this.player;
     const x = target.x;
     const groundY = target.y + 8;
     const apexY = groundY - 280;
-    const age = Math.max(0, time - this.activeRunnerBeamStartedAt);
     const fade =
-      age < 2000 ? Phaser.Math.Linear(1, 0.55, age / 2000) : 0.38;
-    const pulse = 0.9 + Math.sin(time / 170) * 0.1;
+      age < 900 ? 1 : Phaser.Math.Linear(1, 0, (age - 900) / 500);
+    const pulse = 0.92 + Math.sin(time / 150) * 0.08;
     const intensity = fade * pulse;
 
     beam.clear();
+
+    // Boca del tubo en lo alto.
+    beam.fillStyle(0x0b2b33, 0.85 * intensity);
+    beam.fillEllipse(x, apexY, 96, 30);
+    beam.lineStyle(3, 0x4ef2d8, 0.85 * intensity);
+    beam.strokeEllipse(x, apexY, 96, 30);
+    beam.lineStyle(2, 0xa8fff3, 0.5 * intensity);
+    beam.strokeEllipse(x, apexY, 68, 20);
+
+    // Cono del haz desde la boca hasta el suelo.
     const layers = [
-      { halfWidth: 54, color: 0x38f8e8, alpha: 0.06 },
-      { halfWidth: 38, color: 0x4ef2d8, alpha: 0.11 },
-      { halfWidth: 21, color: 0xa8fff3, alpha: 0.2 },
+      { halfWidth: 54, color: 0x38f8e8, alpha: 0.07 },
+      { halfWidth: 38, color: 0x4ef2d8, alpha: 0.13 },
+      { halfWidth: 21, color: 0xa8fff3, alpha: 0.24 },
     ];
     for (const layer of layers) {
       beam.fillStyle(layer.color, layer.alpha * intensity);
       beam.fillTriangle(
         x,
-        apexY,
+        apexY + 8,
         x - layer.halfWidth,
         groundY,
         x + layer.halfWidth,
@@ -797,12 +837,13 @@ export class StreetActionScene extends Phaser.Scene {
       );
     }
 
-    const ringPulse = 1 + Math.sin(time / 240) * 0.06;
-    beam.fillStyle(0x4ef2d8, 0.3 * intensity);
+    // Resplandor en el punto de aterrizaje.
+    const ringPulse = 1 + Math.sin(time / 200) * 0.06;
+    beam.fillStyle(0x4ef2d8, 0.32 * intensity);
     beam.fillEllipse(x, groundY, 92 * ringPulse, 34 * ringPulse);
-    beam.lineStyle(2, 0x38f8e8, 0.75 * intensity);
+    beam.lineStyle(2, 0x38f8e8, 0.8 * intensity);
     beam.strokeEllipse(x, groundY, 92 * ringPulse, 34 * ringPulse);
-    beam.fillStyle(0xa8fff3, 0.55 * intensity);
+    beam.fillStyle(0xa8fff3, 0.6 * intensity);
     beam.fillEllipse(x, groundY, 26, 10);
   }
 
