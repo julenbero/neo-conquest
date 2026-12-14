@@ -1826,6 +1826,12 @@ export class StreetActionScene extends Phaser.Scene {
       nextBurnAt: 0,
     };
     sprite.setData('actionProp', prop);
+    // Caja eléctrica, contenedor, barrera y generador: sólidos sobre la acera.
+    // Entran en el grupo de edificios para colisionar con jugador, enemigos
+    // y civiles; el semáforo (18) queda sin colisión en la esquina.
+    if (frame >= 19 && frame <= 23 && this.hasActionPropsSheet()) {
+      this.buildings.add(sprite);
+    }
     this.actionProps.push(prop);
 
     if (frame === 23 && this.hasActionPropsSheet()) {
