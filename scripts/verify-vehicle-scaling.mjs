@@ -1,11 +1,11 @@
 // Verifica que todas las regiones de vehicle_grid.png, al escalarse con
-// scale = VEHICLE_VISIBLE_WIDTH / bbox.width, producen un ancho de
-// pantalla de ~80 px (sin distorsión).
+// scale = VEHICLE_VISIBLE_LENGTH / max(bbox.width, bbox.height), producen
+// una longitud visible de ~80 px en cualquier dirección (sin distorsión).
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
-const grid = new URL('../public/assets/sprites/vehicle_grid.png', import.meta.url).pathname;
-const TARGET_WIDTH = 80;
+const grid = new URL('../public/assets/images/vehicle_grid.png', import.meta.url).pathname;
+const TARGET_LENGTH = 80;
 
 // Regiones de VEHICLE_GRID_REGIONS en src/systems/TextureGenerator.ts
 const regions = [
@@ -37,10 +37,11 @@ for (let i = 0; i < regions.length; i++) {
   const [x, y, w, h] = regions[i];
   const b = alphaBounds(x, y, w, h);
   if (!b || b.width <= 0) { console.error(`region ${i}: vacía`); failed++; continue; }
-  const scale = TARGET_WIDTH / b.width;
-  const displayWidth = w * scale;
-  const ok = Math.abs(displayWidth - TARGET_WIDTH) < 1;
-  console.log(`region ${i}: bbox=${b.width}x${b.height} display=${displayWidth.toFixed(1)}x${(h * scale).toFixed(1)} ${ok ? 'OK' : 'FAIL'}`);
+  const scale = TARGET_LENGTH / Math.max(b.width, b.height);
+  const displayWidth = b.width * scale;
+  const displayHeight = b.height * scale;
+  const ok = Math.abs(Math.max(displayWidth, displayHeight) - TARGET_LENGTH) < 1;
+  console.log(`region ${i}: bbox=${b.width}x${b.height} display=${displayWidth.toFixed(1)}x${displayHeight.toFixed(1)} ${ok ? 'OK' : 'FAIL'}`);
   if (!ok) failed++;
 }
 console.log(failed === 0 ? 'ALL OK' : `${failed} FAILURES`);

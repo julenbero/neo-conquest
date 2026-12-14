@@ -3,7 +3,7 @@ import { getGridSpriteBounds } from './TextureGenerator';
 
 /**
  * Ajuste visual de los sprites ilustrados importados desde
- * `public/assets/sprites`.
+ * `public/assets/images`.
  *
  * Los PNG externos son mucho mayores que las texturas procedurales (2048px
  * frente a 48px) y llevan margen transparente. Para que se vean

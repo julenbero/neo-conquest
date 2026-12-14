@@ -101,12 +101,12 @@ export const HELICOPTER_TEXTURE_KEYS: Readonly<
 };
 
 /**
- * Sprites ilustrados opcionales de `public/assets/sprites`. Cada clave es una
+ * Sprites ilustrados opcionales de `public/assets/images`. Cada clave es una
  * imagen individual; la rejilla de enemigos se carga como una sola imagen y
  * luego se recorta en texturas individuales. Si el archivo no existe,
  * `TextureGenerator` dibuja el respaldo procedural.
  */
-export const EXTERNAL_SPRITE_BASE = 'assets/sprites';
+export const EXTERNAL_SPRITE_BASE = 'assets/images';
 
 /** Rejilla ilustrada con todos los runners. */
 export const RUNNER_GRID_KEY = 'runner_grid';

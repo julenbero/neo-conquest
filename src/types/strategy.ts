@@ -103,6 +103,7 @@ export interface CampaignSave {
   version: 1;
   credits: number;
   reinforcementPoints: number;
+  inventory?: string[];
   districts: Array<{
     id: string;
     owner: string;

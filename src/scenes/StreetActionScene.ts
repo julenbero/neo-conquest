@@ -288,7 +288,7 @@ export class StreetActionScene extends Phaser.Scene {
     preloadExternalSprites(this);
     this.load.spritesheet(
       'action_props',
-      'assets/sprites/action_props_grid.png',
+      'assets/images/action_props_grid.png',
       { frameWidth: 448, frameHeight: 378 },
     );
   }

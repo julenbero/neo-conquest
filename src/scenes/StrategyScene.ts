@@ -16,6 +16,10 @@ import {
 } from '../types/strategy';
 import { preloadExternalSprites } from '../systems/TextureGenerator';
 import { soundEffects } from '../systems/SoundEffectSystem';
+import {
+  RewardModal,
+  generateConquestRewards,
+} from '../ui/RewardModal';
 
 /** Marco exterior del teatro de operaciones. */
 const MAP_FRAME = { x: 40, y: 96, width: 832, height: 524 };
@@ -363,6 +367,8 @@ export class StrategyScene extends Phaser.Scene {
   private lastAction = 'inicio de campaña';
   private pendingNewCampaign = false;
   private lastCampaignSignature = '';
+  private inventory: string[] = [];
+  private rewardModal: RewardModal | null = null;
 
   private readonly handleResize = (gameSize: Phaser.Structs.Size): void => {
     this.applyResponsiveCamera(gameSize.width, gameSize.height);
@@ -410,9 +416,13 @@ export class StrategyScene extends Phaser.Scene {
     preloadExternalSprites(this);
     this.load.spritesheet(
       'district_illustrations',
-      'assets/sprites/district_illustrations.png',
+      'assets/images/district_illustrations.png',
       { frameWidth: 537, frameHeight: 504 },
     );
+    this.load.spritesheet('rewards', 'assets/images/rewards_grid.png', {
+      frameWidth: 448,
+      frameHeight: 378,
+    });
   }
 
   create(): void {
@@ -423,6 +433,9 @@ export class StrategyScene extends Phaser.Scene {
     this.districtViews = [];
     this.threatPips.length = 0;
     this.selectedId = null;
+    this.rewardModal?.destroy();
+    this.rewardModal = null;
+    this.inventory = [];
 
     for (const faction of this.mapData.factions) {
       this.factionsById.set(faction.id, faction);
@@ -454,6 +467,7 @@ export class StrategyScene extends Phaser.Scene {
       this.registry.remove(SQUAD_SNAPSHOT_KEY);
     } else if (savedCampaign) {
       this.applySavedCampaign(savedCampaign);
+      this.inventory = [...(savedCampaign.inventory ?? [])];
     }
 
     const savedCredits = this.registry.get(CREDITS_REGISTRY_KEY) as unknown;
@@ -1506,6 +1520,53 @@ export class StrategyScene extends Phaser.Scene {
     this.creditsText?.setText(this.campaignCredits.toLocaleString('es-ES'));
   }
 
+  /** Muestra el botín de una conquista y lo aplica al reclamarlo. */
+  private showConquestRewards(district: District): void {
+    const rewards = generateConquestRewards({
+      fortificationLevel: district.fortificationLevel,
+      income: district.income,
+    });
+    const playerFaction = this.mapData.factions.find(
+      (faction) => faction.isPlayer,
+    );
+    const ownedDistricts = playerFaction
+      ? this.mapData.districts.filter(
+          (entry) => entry.owner === playerFaction.id,
+        ).length
+      : 0;
+    const unlockedNeighbors = district.neighbors
+      .map((neighborId) => this.districtsById.get(neighborId))
+      .filter(
+        (neighbor): neighbor is District =>
+          neighbor !== undefined && neighbor.owner !== playerFaction?.id,
+      )
+      .map((neighbor) => this.shortName(neighbor));
+
+    this.rewardModal?.destroy();
+    this.rewardModal = new RewardModal(this, {
+      districtName: this.shortName(district),
+      rewards,
+      ownedDistricts,
+      unlockedNeighbors,
+      onClaim: () => {
+        let credits = 0;
+        for (const reward of rewards) {
+          if (reward.credits) {
+            credits += reward.credits;
+          }
+          this.inventory.push(reward.id);
+        }
+        if (credits > 0) {
+          this.campaignCredits += credits;
+          this.updateCreditsDisplay();
+        }
+        this.updatePointsDisplay();
+        this.saveCampaignProgress(true);
+        this.rewardModal = null;
+      },
+    });
+  }
+
   /** Lee y valida el progreso persistido en el navegador. */
   private loadSavedCampaign(): CampaignSave | null {
     try {
@@ -1543,6 +1604,11 @@ export class StrategyScene extends Phaser.Scene {
             typeof district?.fortificationLevel === 'number' &&
             Number.isFinite(district.fortificationLevel),
         ),
+        inventory: Array.isArray(parsed.inventory)
+          ? parsed.inventory.filter(
+              (item): item is string => typeof item === 'string',
+            )
+          : [],
         savedAt:
           typeof parsed.savedAt === 'number' && Number.isFinite(parsed.savedAt)
             ? parsed.savedAt
@@ -1590,6 +1656,7 @@ export class StrategyScene extends Phaser.Scene {
     return JSON.stringify({
       credits: Math.max(0, Math.floor(this.campaignCredits)),
       reinforcementPoints: this.reinforcementPoints,
+      inventory: [...this.inventory],
       districts: this.mapData.districts.map((district) => ({
         id: district.id,
         owner: district.owner,
@@ -1613,6 +1680,7 @@ export class StrategyScene extends Phaser.Scene {
       version: 1,
       credits: Math.max(0, Math.floor(this.campaignCredits)),
       reinforcementPoints: this.reinforcementPoints,
+      inventory: [...this.inventory],
       districts: this.mapData.districts.map((district) => ({
         id: district.id,
         owner: district.owner,
@@ -1765,6 +1833,9 @@ export class StrategyScene extends Phaser.Scene {
           : 'failure',
     );
     this.lastAction = `incursión estratégica ${this.shortName(district)} ${outcome}`;
+    if (outcome === 'capture') {
+      this.showConquestRewards(district);
+    }
   }
 
   /** Incursión jugable en tiempo real: único acceso a StreetActionScene. */
@@ -1884,6 +1955,9 @@ export class StrategyScene extends Phaser.Scene {
         .setText(`Botín de raid transferido: +${lootDelta}¢`)
         .setColor('#4ade80');
     }
+    if (result.conquered) {
+      this.showConquestRewards(district);
+    }
     this.checkBankruptcy();
   }
 
@@ -1916,6 +1990,7 @@ export class StrategyScene extends Phaser.Scene {
 
     this.reinforcementPoints = REINFORCEMENT_POINTS_PER_TURN;
     this.campaignCredits = this.mapData.meta.startingCredits;
+    this.inventory = [];
     this.updateCreditsDisplay();
     this.updatePointsDisplay();
     this.lastAction = 'reinicio de campaña';
