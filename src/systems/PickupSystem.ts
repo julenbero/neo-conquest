@@ -267,7 +267,6 @@ export class PickupSystem {
         useExtracted ? extractedKey : 'district_pickups',
         useExtracted ? undefined : frame,
       );
-      this.applyPickupSpriteSize(sprite, frame);
       sprite.setDepth(position.y + 2);
 
       const glow = this.scene.add
@@ -307,6 +306,7 @@ export class PickupSystem {
       };
       sprite.setData('pickup', pickup);
       this.group.add(sprite);
+      this.applyPickupSpriteSize(sprite, frame);
       this.pickups.push(pickup);
     }
   }
@@ -407,11 +407,14 @@ export class PickupSystem {
         (bounds.y + bounds.height) / frameHeight,
       );
       sprite.setDisplaySize(frameWidth * scale, frameHeight * scale);
+      sprite.refreshBody();
       const body =
         sprite.body as Phaser.Physics.Arcade.StaticBody | null;
       if (body) {
-        body.setSize(bounds.width, bounds.height, false);
-        body.setOffset(bounds.x, bounds.y);
+        // StaticBody trabaja en píxeles de mundo: la caja visible y el
+        // desplazamiento deben escalarse, no usarse en píxeles de textura.
+        body.setSize(bounds.width * scale, bounds.height * scale, false);
+        body.setOffset(bounds.x * scale, bounds.y * scale);
       }
       return;
     }
