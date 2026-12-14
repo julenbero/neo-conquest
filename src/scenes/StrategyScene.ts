@@ -52,6 +52,7 @@ const INCURSION_THREAT_COST = 10;
 /** Umbral de bancarrota: por debajo del coste base no se financia nada. */
 const MIN_OPERATION_COST = INCURSION_BASE_COST;
 
+const CREDITS_REGISTRY_KEY = 'ndc-campaign-credits';
 const LOOT_REGISTRY_KEY = 'ndc-pickup-credits';
 const LOOT_TRANSFERRED_REGISTRY_KEY = 'ndc-loot-transferred';
 
@@ -492,7 +493,11 @@ export class StrategyScene extends Phaser.Scene {
 
     // Copia intacta para poder reiniciar la campaña.
     this.initialDistricts = INITIAL_DISTRICTS;
-    this.campaignCredits = this.mapData.meta.startingCredits;
+    const savedCredits = this.registry.get(CREDITS_REGISTRY_KEY) as unknown;
+    this.campaignCredits =
+      typeof savedCredits === 'number' && Number.isFinite(savedCredits)
+        ? Math.max(0, Math.floor(savedCredits))
+        : this.mapData.meta.startingCredits;
     const transferredLoot = this.registry.get(LOOT_TRANSFERRED_REGISTRY_KEY) as unknown;
     this.transferredLootCredits =
       typeof transferredLoot === 'number' && Number.isFinite(transferredLoot)
@@ -1650,6 +1655,8 @@ export class StrategyScene extends Phaser.Scene {
   }
 
   private updateCreditsDisplay(): void {
+    this.campaignCredits = Math.max(0, Math.floor(this.campaignCredits));
+    this.registry.set(CREDITS_REGISTRY_KEY, this.campaignCredits);
     this.creditsText?.setText(this.campaignCredits.toLocaleString('es-ES'));
   }
 
