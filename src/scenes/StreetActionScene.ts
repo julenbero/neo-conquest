@@ -373,6 +373,11 @@ export class StreetActionScene extends Phaser.Scene {
   private buildingChaosLevel: BuildingChaosLevel = 'stable';
   private buildingFireEffects: BuildingFireEffect[] = [];
   private actionProps: ActionProp[] = [];
+  private actionPropPlacementIndex = 0;
+  private lampPropCount = 0;
+  private hydrantPropCount = 0;
+  private decorPropCount = 0;
+  private gratePropCount = 0;
   private actionPropTargets!: Phaser.Physics.Arcade.StaticGroup;
   private nextBuildingFireEffectsAt = 0;
   private lastBuildingTextureKey: string | null = null;
@@ -1645,6 +1650,11 @@ export class StreetActionScene extends Phaser.Scene {
     this.lastBuildingTextureKey = null;
     this.buildingFireEffects = [];
     this.nextBuildingFireEffectsAt = 0;
+    this.actionPropPlacementIndex = 0;
+    this.lampPropCount = 0;
+    this.hydrantPropCount = 0;
+    this.decorPropCount = 0;
+    this.gratePropCount = 0;
 
     for (const layout of this.cityLayout) {
       const neonColors = this.districtPersonality.palette.neonColors;
@@ -1659,6 +1669,12 @@ export class StreetActionScene extends Phaser.Scene {
         );
       }
       this.placeBlockProps(layout);
+    }
+
+    for (const prop of this.actionProps) {
+      if (prop.kind === 'hydrant' && prop.leaking) {
+        this.extinguishNearbyFires(prop.sprite.x, prop.sprite.y, 220);
+      }
     }
   }
 
@@ -1783,6 +1799,12 @@ export class StreetActionScene extends Phaser.Scene {
       this.actionPropTargets.add(sprite);
     }
     this.actionProps.push(prop);
+    if (frame >= 10) {
+      prop.leaking = true;
+      if (prop.water) {
+        prop.water.emitting = true;
+      }
+    }
   }
 
   private createDecorProp(x: number, y: number, frame: number): void {
@@ -1855,6 +1877,9 @@ export class StreetActionScene extends Phaser.Scene {
       })
       .setDepth(y + 4);
 
+    const activeFire = frame === 12 || frame === 13 || frame === 15 || frame === 16;
+    flames.emitting = activeFire;
+    smoke.emitting = activeFire || frame === 14 || frame === 17;
     const prop: ActionProp = {
       sprite,
       kind: 'grate',
@@ -1864,7 +1889,7 @@ export class StreetActionScene extends Phaser.Scene {
       flames,
       smoke,
       leaking: false,
-      activeFire: true,
+      activeFire,
       sparksUntil: 0,
       lastDamageAt: 0,
       nextBurnAt: 0,
@@ -1882,34 +1907,41 @@ export class StreetActionScene extends Phaser.Scene {
     const right = outer.x + outer.width + SIDEWALK_MARGIN - 8;
     const top = outer.y - SIDEWALK_MARGIN + 8;
     const bottom = outer.y + outer.height + SIDEWALK_MARGIN - 8;
+    const placementIndex = this.actionPropPlacementIndex;
+    this.actionPropPlacementIndex += 1;
 
-    if ((row + col) % 2 === 0) {
-      const frame =
-        (row * 3 + col) % 4 === 0 ? 3 : col % 2 === 0 ? 0 : 1;
-      this.createLampProp(left, centerY - 34, frame);
-      const glow = this.actionProps[this.actionProps.length - 1]?.glow;
-      void glow;
+    // Un poste por manzana, rotando todas las variantes intactas.
+    const lampFrames = [0, 1, 2, 3];
+    this.createLampProp(
+      left,
+      centerY - 34,
+      lampFrames[this.lampPropCount++ % lampFrames.length]!,
+    );
+
+    // Hidrante en la mayoría de manzanas; las variantes 10/11 ya fugan.
+    if ((row + col) % 3 !== 0) {
+      const hydrantFrames = [6, 7, 8, 9, 10, 11];
+      this.createHydrantProp(
+        right,
+        centerY + 44,
+        hydrantFrames[this.hydrantPropCount++ % hydrantFrames.length]!,
+      );
     }
 
-    if ((row + col) % 3 === 0) {
-      const frame = [6, 7, 8][(row * 2 + col) % 3]!;
-      this.createHydrantProp(right, centerY + 44, frame);
-    }
+    // Un complemento urbano por manzana, rotando los seis frames.
+    this.createDecorProp(centerX + 26, top, 18 + (this.decorPropCount++ % 6));
 
-    if ((row * 2 + col) % 4 === 0) {
-      const frame = 18 + ((row + col * 2) % 6);
-      this.createDecorProp(centerX + 26, top, frame);
-    }
-
-    const hasChaosDebris =
-      this.buildingChaosLevel === 'warzone'
-        ? (row + col) % 3 === 0
-        : this.buildingChaosLevel === 'chaotic'
-          ? (row * 2 + col) % 5 === 0
-          : false;
-    if (hasChaosDebris || (row * 5 + col * 3) % 13 === 4) {
-      const frame = [12, 13, 16][(row * 2 + col) % 3]!;
-      this.createFireGrateProp(centerX + 54, bottom + 6, frame);
+    const shouldPlaceGrate =
+      this.buildingChaosLevel === 'stable'
+        ? placementIndex % 5 === 0
+        : placementIndex % 2 === 0;
+    if (shouldPlaceGrate) {
+      const grateFrames = [12, 13, 14, 15, 16, 17];
+      this.createFireGrateProp(
+        centerX + 54,
+        bottom + 6,
+        grateFrames[this.gratePropCount++ % grateFrames.length]!,
+      );
     }
   }
 
