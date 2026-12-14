@@ -23,6 +23,8 @@ export interface HudRunnerCard {
   /** Color neón del runner en formato CSS (p. ej. `#22d3ee`). */
   color: string;
   active: boolean;
+  /** True si el runner está caído (hp <= 0). */
+  down: boolean;
   hp: number;
   maxHp: number;
   shield: number;
@@ -387,6 +389,8 @@ function injectStyles(): void {
 
     .ndc-card {
       position: relative;
+      pointer-events: auto;
+      cursor: pointer;
       width: 150px;
       padding: 7px 9px 8px;
       opacity: 0.7;
@@ -420,6 +424,14 @@ function injectStyles(): void {
     }
 
     .ndc-card.is-active::before { opacity: 1; }
+
+    .ndc-card.is-down {
+      pointer-events: none;
+      cursor: not-allowed;
+      opacity: 0.45;
+      filter: grayscale(1);
+      border-color: rgba(248, 113, 113, 0.55);
+    }
 
     .ndc-card-head {
       display: flex;
@@ -613,8 +625,13 @@ export class HudOverlay {
   private readonly vehicleFill: HTMLElement;
   private readonly vehicleValues: HTMLElement;
   private lastSignature = '';
+  private readonly onSelectRunner?: (index: number) => void;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    onSelectRunner?: (index: number) => void,
+  ) {
+    this.onSelectRunner = onSelectRunner;
     this.canvas = canvas;
     injectStyles();
 
@@ -818,7 +835,7 @@ export class HudOverlay {
       state.districtName,
       ...state.runners.map(
         (runner) =>
-          `${runner.active ? 1 : 0}:${Math.ceil(runner.hp)}:${Math.ceil(
+          `${runner.active ? 1 : 0}:${runner.down ? 1 : 0}:${Math.ceil(runner.hp)}:${Math.ceil(
             runner.shield,
           )}:${runner.abilityReady ? 'R' : Math.ceil(runner.abilityCooldown)}`,
       ),
@@ -853,12 +870,20 @@ export class HudOverlay {
       }
 
       card.root.classList.toggle('is-active', runner.active);
+      card.root.classList.toggle('is-down', runner.down);
       card.root.style.setProperty('--runner-color', runner.color);
-      card.name.textContent = runner.name;
-      card.ability.textContent = runner.abilityReady
-        ? 'LISTA'
-        : `${Math.ceil(runner.abilityCooldown)}s`;
-      card.ability.classList.toggle('is-ready', runner.abilityReady);
+      card.name.textContent = runner.down
+        ? `${runner.name} · CAÍDO`
+        : runner.name;
+      card.ability.textContent = runner.down
+        ? 'CAÍDO'
+        : runner.abilityReady
+          ? 'LISTA'
+          : `${Math.ceil(runner.abilityCooldown)}s`;
+      card.ability.classList.toggle(
+        'is-ready',
+        runner.abilityReady && !runner.down,
+      );
       card.hpFill.style.width = `${ratio(runner.hp, runner.maxHp)}%`;
       card.shieldFill.style.width = `${ratio(runner.shield, runner.maxShield)}%`;
       card.hpValue.textContent = `HP ${Math.ceil(runner.hp)}`;
@@ -896,8 +921,10 @@ export class HudOverlay {
     this.portraitKey.textContent = `[${runner.index + 1}]`;
     this.portraitInitial.textContent =
       runner.name.trim().charAt(0).toUpperCase() || '?';
-    this.portraitRole.textContent = runner.role;
-    this.activeName.textContent = runner.name;
+    this.portraitRole.textContent = runner.down ? 'CAÍDO' : runner.role;
+    this.activeName.textContent = runner.down
+      ? `${runner.name} · CAÍDO`
+      : runner.name;
     this.activeTag.textContent = `RUNNER ${runner.index + 1}`;
 
     this.setSegments(this.hpSegments, runner.hp, runner.maxHp);
@@ -909,9 +936,11 @@ export class HudOverlay {
     this.hpValue.textContent = `${Math.ceil(runner.hp)}/${runner.maxHp}`;
     this.shieldValue.textContent = `${Math.ceil(runner.shield)}/${runner.maxShield}`;
 
-    this.activeAbility.textContent = runner.abilityReady
-      ? `${runner.abilityName} · LISTA`
-      : `${runner.abilityName} · ${Math.ceil(runner.abilityCooldown)}s`;
+    this.activeAbility.textContent = runner.down
+      ? 'CAÍDO'
+      : runner.abilityReady
+        ? `${runner.abilityName} · LISTA`
+        : `${runner.abilityName} · ${Math.ceil(runner.abilityCooldown)}s`;
     this.activeAbility.classList.toggle('is-ready', runner.abilityReady);
     this.activeAbility.classList.toggle(
       'is-cooling',
@@ -985,6 +1014,11 @@ export class HudOverlay {
     values.append(hpValue, shieldValue);
 
     root.append(head, hpBar, shieldBar, values);
+    root.addEventListener('click', () => {
+      if (!root.classList.contains('is-down')) {
+        this.onSelectRunner?.(index);
+      }
+    });
 
     this.cards.push({
       root,

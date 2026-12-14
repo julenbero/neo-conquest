@@ -105,6 +105,8 @@ export interface RunnerProfile {
 export interface RunnerState {
   hp: number;
   shield: number;
+  /** True cuando el runner está caído (hp <= 0) y fuera de combate. */
+  isDown: boolean;
 }
 
 interface RawRunnerStats {
@@ -243,6 +245,7 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
   private skillTimerMs = 0;
   private facingSign = 1;
   private lastDirX = 1;
+  private readonly downedMarkers = new Map<number, Phaser.GameObjects.Text>();
 
   constructor(scene: Phaser.Scene, x: number, y: number) {
     super(scene, x, y, loadRunnerProfiles()[0]!.textureKey);
@@ -251,6 +254,7 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
     this.runnerStates = this.profiles.map((profile) => ({
       hp: profile.maxHp,
       shield: profile.maxShield,
+      isDown: false,
     }));
     this.abilityReadyAt = this.profiles.map(() => 0);
     this.moveSpeed = this.profiles[0]!.moveSpeed;
@@ -304,6 +308,29 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
   /** Estado (HP/escudo) del runner activo. */
   get activeState(): Readonly<RunnerState> {
     return this.runnerStates[this.activeRunnerIndex]!;
+  }
+
+  /** True si el runner activo está caído. */
+  get isActiveDown(): boolean {
+    return this.isRunnerDown(this.activeRunnerIndex);
+  }
+
+  /** True si el runner indicado está caído/fuera de combate. */
+  isRunnerDown(index: number): boolean {
+    const state = this.runnerStates[index];
+    return !state || state.isDown || state.hp <= 0;
+  }
+
+  /** True si queda al menos un runner vivo en la escuadra. */
+  get hasAliveRunner(): boolean {
+    return this.runnerStates.some((state) => state.hp > 0 && !state.isDown);
+  }
+
+  /** Recalcula isDown desde el HP actual (tras cargar instantáneas). */
+  syncDownStates(): void {
+    for (const state of this.runnerStates) {
+      state.isDown = state.hp <= 0;
+    }
   }
 
   /** Número de runner para el HUD (1-4). */
@@ -376,6 +403,10 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
    * enfriamiento y devuelve el perfil para que la escena aplique el efecto.
    */
   tryActivateAbility(now: number): RunnerProfile | null {
+    if (this.isActiveDown) {
+      return null;
+    }
+
     const status = this.getAbilityStatus(now);
 
     if (!status.ready) {
@@ -390,6 +421,9 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
 
   /** Activa el escudo frontal de Rex durante `durationMs`. */
   activateShield(now: number, durationMs: number): void {
+    if (this.isActiveDown) {
+      return;
+    }
     this.shieldUntil = now + durationMs;
   }
 
@@ -399,7 +433,7 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
 
   /** Restaura escudo al runner activo sin superar su máximo. */
   restoreActiveShield(amount: number): void {
-    if (!Number.isFinite(amount) || amount <= 0) {
+    if (this.isActiveDown || !Number.isFinite(amount) || amount <= 0) {
       return;
     }
 
@@ -409,6 +443,9 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
 
   /** Activa el sprint de Kai a pie durante `durationMs`. */
   activateSprint(now: number, durationMs: number): void {
+    if (this.isActiveDown) {
+      return;
+    }
     this.sprintUntil = now + durationMs;
   }
 
@@ -432,6 +469,16 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
       if (Number.isFinite(hpAmount) && hpAmount > 0) {
         state.hp = Math.min(profile.maxHp, state.hp + hpAmount);
       }
+
+      state.isDown = state.hp <= 0;
+      if (!state.isDown) {
+        this.clearDownedMarker(index);
+        if (index === this.activeRunnerIndex) {
+          this.clearTint();
+          this.setAlpha(1);
+          this.controlsEnabled = true;
+        }
+      }
     }
   }
 
@@ -442,7 +489,15 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
       const profile = this.profiles[index]!;
       state.hp = profile.maxHp;
       state.shield = profile.maxShield;
+      state.isDown = false;
     }
+
+    for (const marker of this.downedMarkers.values()) {
+      marker.destroy();
+    }
+    this.downedMarkers.clear();
+    this.clearTint();
+    this.setAlpha(1);
 
     this.shieldUntil = 0;
     this.sprintUntil = 0;
@@ -456,7 +511,8 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
     if (
       index < 0 ||
       index >= this.profiles.length ||
-      index === this.activeRunnerIndex
+      index === this.activeRunnerIndex ||
+      this.isRunnerDown(index)
     ) {
       return false;
     }
@@ -470,6 +526,9 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
     this.fireTimerMs = 0;
     this.hitTimerMs = 0;
     this.skillTimerMs = 0;
+    this.controlsEnabled = true;
+    this.clearTint();
+    this.setAlpha(1);
     applyRunnerSpriteSize(this, profile.textureKey);
 
     // Los efectos temporales pertenecen al runner que los activó.
@@ -477,6 +536,24 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
     this.sprintUntil = 0;
 
     return true;
+  }
+
+  /**
+   * Cambia al siguiente runner vivo (en orden circular). Devuelve true si
+   * se ha aplicado el cambio.
+   */
+  activateNextAliveRunner(): boolean {
+    for (let offset = 1; offset <= this.profiles.length; offset += 1) {
+      const candidate =
+        (this.activeRunnerIndex + offset) % this.profiles.length;
+      if (candidate === this.activeRunnerIndex) {
+        continue;
+      }
+      if (this.activateRunner(candidate)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Habilita o deshabilita el movimiento y apuntado a pie (p. ej. al conducir). */
@@ -496,7 +573,7 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
    * descuenta HP. Ignora cantidades no finitas o no positivas.
    */
   takeDamage(amount: number): void {
-    if (!Number.isFinite(amount) || amount <= 0) {
+    if (this.isActiveDown || !Number.isFinite(amount) || amount <= 0) {
       return;
     }
 
@@ -515,14 +592,54 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
       state.hp = Math.max(0, state.hp - hpDamage);
     }
 
+    if (state.hp <= 0) {
+      state.hp = 0;
+      state.shield = 0;
+      state.isDown = true;
+      this.setVelocity(0, 0);
+      this.fireTimerMs = 0;
+      this.hitTimerMs = 0;
+      this.skillTimerMs = 0;
+      this.shieldUntil = 0;
+      this.sprintUntil = 0;
+      this.setTint(0x64748b);
+      this.setAlpha(0.55);
+      this.showDownedMarker(this.activeRunnerIndex);
+      return;
+    }
+
     this.playPose('hit');
+  }
+
+  /** Marca visual persistente del punto donde cayó un runner. */
+  private showDownedMarker(index: number): void {
+    if (this.downedMarkers.has(index)) {
+      return;
+    }
+    const marker = this.scene.add
+      .text(this.x, this.y - 34, 'CAÍDO', {
+        fontFamily: 'monospace',
+        fontSize: '13px',
+        color: '#f87171',
+        fontStyle: 'bold',
+      })
+      .setOrigin(0.5)
+      .setDepth(this.y + 20)
+      .setShadow(0, 1, '#000000', 3, true, true);
+    this.downedMarkers.set(index, marker);
+  }
+
+  private clearDownedMarker(index: number): void {
+    this.downedMarkers.get(index)?.destroy();
+    this.downedMarkers.delete(index);
   }
 
   update(delta: number): void {
     // Y-sorting 2.5D: el runner se dibuja según su posición vertical.
     this.setDepth(this.y);
 
-    if (!this.controlsEnabled) {
+    if (!this.controlsEnabled || this.isActiveDown) {
+      this.setVelocity(0, 0);
       return;
     }
 

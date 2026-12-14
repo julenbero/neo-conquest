@@ -575,7 +575,9 @@ export class StreetActionScene extends Phaser.Scene {
     this.createAbilityVisuals();
     this.createSceneLabel();
     this.createResolutionNotice();
-    this.hud = new HudOverlay(this.game.canvas);
+    this.hud = new HudOverlay(this.game.canvas, (index) => {
+      this.switchRunner(index);
+    });
 
     // Debug: teclas de movimiento presionadas (runner y vehículo, si conduce).
     this.movementDebugText = this.add
@@ -628,8 +630,9 @@ export class StreetActionScene extends Phaser.Scene {
     this.updateAbilityEffects(delta);
     // El arma dispara también desde el cañón del vehículo mientras el
     // jugador conduce; la fuente de disparo se actualiza cada frame.
-    this.weaponSystem.setFiringEnabled(true);
+    this.weaponSystem.setFiringEnabled(!this.resolutionPending);
     this.player.update(delta);
+    this.handleActiveRunnerDown();
     this.vehicleSystem.update(delta);
     this.weaponSystem.setShooterOverride(
       this.vehicleSystem.isDriving
@@ -687,6 +690,21 @@ export class StreetActionScene extends Phaser.Scene {
   }
 
   /**
+   * Si el runner activo acaba de caer, pasa el control al siguiente vivo.
+   * Si no queda ninguno, la derrota la procesa checkIncursionResolution().
+   */
+  private handleActiveRunnerDown(): void {
+    if (this.resolutionPending || !this.player.isActiveDown) {
+      return;
+    }
+
+    if (this.player.activateNextAliveRunner()) {
+      this.weaponSystem.equipWeapon(this.player.activeProfile.weaponId);
+      this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
+    }
+  }
+
+  /**
    * Resuelve la incursión: victoria al eliminar a todos los enemigos,
    * derrota cuando los 4 runners han caído.
    */
@@ -714,10 +732,12 @@ export class StreetActionScene extends Phaser.Scene {
         });
       });
     } else {
-      // Restaura al escuadrón para poder reintentar la incursión.
-      this.player.restoreSquadHealth();
+      // Bloquea la entrada durante el aviso; el escuadrón se restaura
+      // justo antes de volver al mapa para poder reintentar.
+      this.player.setControlsEnabled(false);
       this.showResolutionNotice('ESCUDRÓN CAÍDO', '#f87171');
       this.time.delayedCall(1600, () => {
+        this.player.restoreSquadHealth();
         this.scene.start(incursion.returnScene, {
           conquered: false,
           districtId: incursion.districtId,
@@ -786,7 +806,16 @@ export class StreetActionScene extends Phaser.Scene {
         )
       : 0;
 
-    if (activeIndex > 0 && this.player.activateRunner(activeIndex)) {
+    this.player.syncDownStates();
+    if (
+      activeIndex > 0 &&
+      this.player.activateRunner(activeIndex)
+    ) {
+      this.weaponSystem.equipWeapon(this.player.activeProfile.weaponId);
+    } else if (
+      this.player.isActiveDown &&
+      this.player.activateNextAliveRunner()
+    ) {
       this.weaponSystem.equipWeapon(this.player.activeProfile.weaponId);
     }
 
@@ -844,6 +873,10 @@ export class StreetActionScene extends Phaser.Scene {
    * arma que le asigna squad.json.
    */
   private switchRunner(index: number): void {
+    if (this.vehicleSystem.isDriving) {
+      return;
+    }
+
     if (!this.player.activateRunner(index)) {
       return;
     }
@@ -2251,6 +2284,7 @@ export class StreetActionScene extends Phaser.Scene {
           role: profile.roleLabel.toUpperCase(),
           color: `#${profile.color.toString(16).padStart(6, '0')}`,
           active: index === this.player.activeRunnerNumber - 1,
+          down: this.player.isRunnerDown(index),
           hp: state.hp,
           maxHp: profile.maxHp,
           shield: state.shield,
