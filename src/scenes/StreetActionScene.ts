@@ -524,7 +524,7 @@ export class StreetActionScene extends Phaser.Scene {
       this.events.off(PLAYER_FIRED_EVENT, handlePlayerFired);
       this.events.off(Phaser.Scenes.Events.POST_UPDATE, syncDepths);
       this.scale.off(Phaser.Scale.Events.RESIZE, this.handleResize);
-      soundEffects.stopWarMusic();
+      // La canción continúa en el mapa; el ambiente bélico es solo del distrito.
       soundEffects.stopWarAmbience();
       this.saveSquadSnapshot();
       this.activeRunnerBeam?.destroy();

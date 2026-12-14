@@ -438,6 +438,8 @@ export class StrategyScene extends Phaser.Scene {
       this.scale.off(Phaser.Scale.Events.RESIZE, this.handleResize);
     });
 
+    soundEffects.startWarMusic(0.5);
+
     // Copia intacta para poder reiniciar la campaña.
     this.initialDistricts = INITIAL_DISTRICTS;
     const startNewCampaign = this.pendingNewCampaign;

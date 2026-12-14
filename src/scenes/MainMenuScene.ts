@@ -185,6 +185,7 @@ export class MainMenuScene extends Phaser.Scene {
     this.audioMuted = this.loadAudioMuted();
     this.sound.setMute(this.audioMuted);
     soundEffects.setMuted(this.audioMuted);
+    soundEffects.startWarMusic(0.38);
     this.registry.set(AUDIO_MUTED_KEY, this.audioMuted);
 
     this.scale.on(Phaser.Scale.Events.RESIZE, this.handleResize);
