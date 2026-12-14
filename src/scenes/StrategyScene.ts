@@ -81,6 +81,7 @@ interface DistrictView {
   emblem: Phaser.GameObjects.Graphics;
   illustration: Phaser.GameObjects.Image;
   illustrationGlow: Phaser.GameObjects.Graphics;
+  illustrationWash: Phaser.GameObjects.Graphics;
   illustrationBaseScale: number;
   code: Phaser.GameObjects.Text;
   troops: Phaser.GameObjects.Text;
@@ -901,21 +902,40 @@ export class StrategyScene extends Phaser.Scene {
         this.textures.exists('district_illustrations') &&
         this.textures.get('district_illustrations').has(String(sectorFrame));
       const illustrationGlow = this.add.graphics().setDepth(1);
+      const illustrationWash = this.add.graphics().setDepth(2);
       const illustration = this.add
-        .image(centroidX, centroidY - 6, 'district_illustrations', sectorFrame)
+        .image(centroidX, centroidY, 'district_illustrations', sectorFrame)
         .setDepth(1)
-        .setAlpha(hasIllustration ? 0.65 : 0)
+        .setAlpha(hasIllustration ? 0.5 : 0)
         .setVisible(hasIllustration);
       let illustrationBaseScale = 0;
       if (hasIllustration) {
         const frame = this.textures.get('district_illustrations').get(String(sectorFrame));
-        illustrationBaseScale = Math.min(
-          84 / frame.width,
-          (bboxHeight * 0.58) / frame.height,
-          (bboxWidth * 0.62) / frame.width,
-          0.35,
+        // Cover-fit: la ilustración cubre todo el bounding box del sector;
+        // la máscara poligonal recorta lo que sobresale.
+        illustrationBaseScale = Math.max(
+          (bboxWidth * 1.04) / frame.width,
+          (bboxHeight * 1.04) / frame.height,
         );
         illustration.setScale(illustrationBaseScale);
+
+        const insetPoints = points.map((point) => {
+          const dx = centroidX - point.x;
+          const dy = centroidY - point.y;
+          const length = Math.hypot(dx, dy);
+          if (length < 0.001) {
+            return point;
+          }
+          const inset = Math.min(3, length * 0.2);
+          return new Phaser.Math.Vector2(
+            point.x + (dx / length) * inset,
+            point.y + (dy / length) * inset,
+          );
+        });
+        const maskGraphics = this.add.graphics().setDepth(1);
+        maskGraphics.fillPoints(insetPoints, true);
+        illustration.setMask(maskGraphics.createGeometryMask());
+        maskGraphics.setVisible(false);
       }
 
       const code = this.add
@@ -969,6 +989,7 @@ export class StrategyScene extends Phaser.Scene {
         emblem,
         illustration,
         illustrationGlow,
+        illustrationWash,
         illustrationBaseScale,
         code,
         troops,
@@ -1014,19 +1035,18 @@ export class StrategyScene extends Phaser.Scene {
 
     const highlighted = selected || view.hovered;
     view.illustration
-      .setAlpha(highlighted ? 0.9 : 0.65)
-      .setScale(view.illustrationBaseScale * (highlighted ? 1.08 : 1));
+      .setAlpha(highlighted ? 0.72 : 0.5)
+      .setScale(view.illustrationBaseScale * (highlighted ? 1.04 : 1));
+    // Resplandor de facción y lavado oscuro recortados al propio polígono.
     view.illustrationGlow.clear();
     view.illustrationGlow.fillStyle(
       view.color,
-      selected ? 0.3 : view.hovered ? 0.2 : 0.07,
+      selected ? 0.18 : view.hovered ? 0.12 : 0.05,
     );
-    view.illustrationGlow.fillEllipse(
-      view.illustration.x,
-      view.illustration.y,
-      view.illustration.displayWidth * 1.3,
-      view.illustration.displayHeight * 1.3,
-    );
+    view.illustrationGlow.fillPoints(view.points, true);
+    view.illustrationWash.clear();
+    view.illustrationWash.fillStyle(0x050a14, highlighted ? 0.12 : 0.28);
+    view.illustrationWash.fillPoints(view.points, true);
 
     const outline = view.outline;
     outline.clear();
