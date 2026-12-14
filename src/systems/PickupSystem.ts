@@ -415,6 +415,9 @@ export class PickupSystem {
         // desplazamiento deben escalarse, no usarse en píxeles de textura.
         body.setSize(bounds.width * scale, bounds.height * scale, false);
         body.setOffset(bounds.x * scale, bounds.y * scale);
+        // refreshBody/updateFromGameObject no suma el offset previo al
+        // recolocar; reset() sí: posición = topLeft + offset visible.
+        body.reset(sprite.x, sprite.y);
       }
       return;
     }
@@ -439,9 +442,9 @@ export class PickupSystem {
     } else {
       pickup.sprite.setTexture('district_pickups', pickup.frame);
     }
+    pickup.sprite.setPosition(position.x, position.y);
     this.applyPickupSpriteSize(pickup.sprite, pickup.frame);
     pickup.glow.setFillStyle(PICKUP_GLOW_COLORS[pickup.type], 0.22);
-    pickup.sprite.setPosition(position.x, position.y);
     pickup.sprite.setVisible(true);
     pickup.sprite.setDepth(position.y + 2);
     pickup.glow.setPosition(position.x, position.y + 3);
