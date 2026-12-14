@@ -143,7 +143,7 @@ async function cognitoRequest(
 ): Promise<Record<string, unknown>> {
   const config = getRankingConfig();
   if (!config.cognitoRegion || !config.cognitoClientId) {
-    throw new Error('AWS Cognito no está configurado.');
+    throw new Error('El servicio de cuentas no está disponible.');
   }
   const response = await fetch(
     `https://cognito-idp.${config.cognitoRegion}.amazonaws.com/`,
@@ -178,7 +178,7 @@ function usernameFromEmail(email: string): string {
 export async function signUpWithEmail(email: string, password: string): Promise<void> {
   const config = getRankingConfig();
   if (!config.cognitoClientId) {
-    throw new Error('AWS Cognito no está configurado.');
+    throw new Error('El servicio de cuentas no está disponible.');
   }
   await cognitoRequest('SignUp', {
     ClientId: config.cognitoClientId,
@@ -194,7 +194,7 @@ export async function signUpWithEmail(email: string, password: string): Promise<
 export async function confirmSignUp(email: string, code: string): Promise<void> {
   const config = getRankingConfig();
   if (!config.cognitoClientId) {
-    throw new Error('AWS Cognito no está configurado.');
+    throw new Error('El servicio de cuentas no está disponible.');
   }
   await cognitoRequest('ConfirmSignUp', {
     ClientId: config.cognitoClientId,
@@ -206,7 +206,7 @@ export async function confirmSignUp(email: string, code: string): Promise<void> 
 export async function resendConfirmationCode(email: string): Promise<void> {
   const config = getRankingConfig();
   if (!config.cognitoClientId) {
-    throw new Error('AWS Cognito no está configurado.');
+    throw new Error('El servicio de cuentas no está disponible.');
   }
   await cognitoRequest('ResendConfirmationCode', {
     ClientId: config.cognitoClientId,
@@ -220,7 +220,7 @@ export async function signInWithEmail(
 ): Promise<RankingSession> {
   const config = getRankingConfig();
   if (!config.cognitoClientId) {
-    throw new Error('AWS Cognito no está configurado.');
+    throw new Error('El servicio de cuentas no está disponible.');
   }
   const response = await cognitoRequest('InitiateAuth', {
     AuthFlow: 'USER_PASSWORD_AUTH',
@@ -236,8 +236,8 @@ export async function signInWithEmail(
     const challenge = response.ChallengeName;
     throw new Error(
       typeof challenge === 'string'
-        ? `Cognito requiere completar el desafío ${challenge}.`
-        : 'Cognito no devolvió una sesión válida.',
+        ? 'Tu cuenta requiere completar un paso adicional de seguridad.'
+        : 'El servicio de cuentas no devolvió una sesión válida.',
     );
   }
   const claims = decodeJwtPayload(idToken) ?? {};

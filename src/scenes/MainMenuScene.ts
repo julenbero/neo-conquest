@@ -531,7 +531,7 @@ export class MainMenuScene extends Phaser.Scene {
     const color = online ? 0x22c55e : 0xfbbf24;
     this.awsStatusDot?.setFillStyle(color, 1);
     this.awsStatusText
-      ?.setText(online ? 'AWS ONLINE' : 'LOCAL FALLBACK')
+      ?.setText(online ? 'Services Connected' : 'LOCAL FALLBACK')
       .setColor(online ? '#4ade80' : '#fbbf24');
     this.refreshRankingAuthUI();
     this.drawViewportFrame();
@@ -1055,7 +1055,7 @@ export class MainMenuScene extends Phaser.Scene {
       '12px',
     );
     bodyText(
-      'Con sesión AWS se publica en el RANKING; como invitado, no.',
+      'Con sesión iniciada tu puntuación se publica en el RANKING; como invitado, no.',
       660,
       498,
       500,
@@ -1199,7 +1199,7 @@ export class MainMenuScene extends Phaser.Scene {
     this.createPanel(
       this.loginPromptContainer,
       'SESIÓN DE JUGADOR',
-      'Tu conexión con AWS es válida',
+      'Conexión disponible',
     );
 
     const question = this.add
@@ -1260,7 +1260,7 @@ export class MainMenuScene extends Phaser.Scene {
         this.activeRankingField = 'email';
         this.redrawRankingFields();
         this.setRankingMessage(
-          'Completa tus datos y pulsa CREAR CUENTA para registrarte en AWS Cognito.',
+          'Completa tus datos y pulsa CREAR CUENTA para registrarte.',
         );
       },
       'loginPrompt',
@@ -1305,11 +1305,11 @@ export class MainMenuScene extends Phaser.Scene {
     this.createPanel(
       this.rankingContainer,
       'RANKING DE JUGADORES',
-      'Inicia sesión con AWS Cognito y publica tu progreso',
+      'Inicia sesión y publica tu progreso',
     );
 
     this.rankingStatusText = this.add
-      .text(DESIGN_WIDTH / 2, 166, 'COMPROBANDO AWS…', {
+      .text(DESIGN_WIDTH / 2, 166, 'COMPROBANDO CONEXIÓN…', {
         fontFamily: FONT_FAMILY,
         fontSize: '11px',
         letterSpacing: 1,
@@ -1521,23 +1521,23 @@ export class MainMenuScene extends Phaser.Scene {
   private refreshRankingAuthUI(): void {
     if (this.awsOnline === null) {
       this.rankingStatusText
-        ?.setText('AWS: COMPROBANDO CONEXIÓN…')
+        ?.setText('COMPROBANDO CONEXIÓN…')
         .setColor('#fbbf24');
     } else if (!isRankingConfigured()) {
       this.rankingStatusText
-        ?.setText('AWS: LOCAL FALLBACK · RANKING NO CONFIGURADO')
+        ?.setText('MODO LOCAL · RANKING NO DISPONIBLE')
         .setColor('#fbbf24');
     } else if (this.awsOnline) {
       this.rankingStatusText
         ?.setText(
           this.rankingSession
-            ? `AWS ONLINE · ${this.rankingSession.username.toUpperCase()}`
-            : 'AWS ONLINE · INICIA SESIÓN PARA PUBLICAR TU PUNTUACIÓN',
+            ? `Services Connected · ${this.rankingSession.username.toUpperCase()}`
+            : 'Services Connected · INICIA SESIÓN PARA PUBLICAR TU PUNTUACIÓN',
         )
         .setColor('#4ade80');
     } else {
       this.rankingStatusText
-        ?.setText('AWS: LOCAL FALLBACK')
+        ?.setText('LOCAL FALLBACK')
         .setColor('#fbbf24');
     }
 
@@ -1608,7 +1608,7 @@ export class MainMenuScene extends Phaser.Scene {
         this.rankingEntries = [];
         this.updateRankingTable();
         this.setRankingMessage(
-          'AWS no configurado: define VITE_AWS_API_URL, VITE_COGNITO_USER_POOL_ID y VITE_COGNITO_CLIENT_ID.',
+          'El ranking no está disponible en este momento.',
           true,
         );
         return;

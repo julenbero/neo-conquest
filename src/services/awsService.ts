@@ -153,7 +153,7 @@ export async function fetchWorldState(
         intelMessage:
           typeof payload.intelMessage === 'string'
             ? payload.intelMessage
-            : 'Estado del mundo sincronizado desde AWS.',
+            : 'Estado del mundo sincronizado.',
       };
     }
   }
@@ -161,7 +161,7 @@ export async function fetchWorldState(
   return {
     districts: cloneDistricts(defaultDistricts),
     source: 'LOCAL FALLBACK',
-    intelMessage: 'Estado del mundo local (sin conexión AWS).',
+    intelMessage: 'Estado del mundo local.',
   };
 }
 
@@ -188,7 +188,7 @@ export async function processFactionTurn(
         intelMessage:
           typeof payload.intelMessage === 'string'
             ? payload.intelMessage
-            : 'Turno rival sincronizado desde AWS.',
+            : 'Turno rival sincronizado.',
         actions: [],
       };
     }
