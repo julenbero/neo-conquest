@@ -43,6 +43,7 @@ interface ToneOptions {
   type?: OscillatorType;
   volume?: number;
   delay?: number;
+  destination?: AudioNode;
 }
 
 interface NoiseOptions {
@@ -52,6 +53,7 @@ interface NoiseOptions {
   filterEndFrequency?: number;
   type?: BiquadFilterType;
   delay?: number;
+  destination?: AudioNode;
 }
 
 /**
@@ -75,6 +77,12 @@ export class SoundEffectSystem {
   private warAmbienceIntensity = 0.45;
   private lastAmbienceIntensityAt = 0;
   private warAmbienceStarted = false;
+  private warMusicBus: GainNode | null = null;
+  private warMusicTimer: number | null = null;
+  private warMusicNextNoteTime = 0;
+  private warMusicStep = 0;
+  private warMusicIntensity = 0.55;
+  private warMusicStarted = false;
 
   constructor() {
     this.muted = this.readMutedPreference();
@@ -487,6 +495,221 @@ export class SoundEffectSystem {
     this.warAmbienceTimers.push(timer);
   }
 
+  get isWarMusicPlaying(): boolean {
+    return this.warMusicStarted;
+  }
+
+  /**
+   * Canción de fondo para los distritos: tema oscuro en Re menor a 76 BPM.
+   * Pad, bajo pulsante, percusión marcial y melodía sparse con eco, bajo el
+   * ambiente bélico existente. Se programa por lookahead con Web Audio.
+   */
+  startWarMusic(intensity = 0.55): void {
+    if (this.warMusicStarted) {
+      this.setWarMusicIntensity(intensity, true);
+      return;
+    }
+    const context = this.ensureContext();
+    if (!context || !this.masterGain) {
+      return;
+    }
+    if (context.state === 'suspended') {
+      void context.resume().catch(() => undefined);
+    }
+
+    this.warMusicStarted = true;
+    this.warMusicIntensity = Phaser.Math.Clamp(intensity, 0, 1);
+    this.warMusicBus = context.createGain();
+    this.warMusicBus.gain.setValueAtTime(0, context.currentTime);
+    this.warMusicBus.connect(this.masterGain);
+    this.applyWarMusicIntensity(true);
+    this.warMusicStep = 0;
+    this.warMusicNextNoteTime = context.currentTime + 0.08;
+    this.warMusicTimer = window.setInterval(() => {
+      this.scheduleWarMusic();
+    }, 75);
+    this.scheduleWarMusic();
+  }
+
+  setWarMusicIntensity(intensity: number, force = false): void {
+    this.warMusicIntensity = Phaser.Math.Clamp(intensity, 0, 1);
+    this.applyWarMusicIntensity(force);
+  }
+
+  stopWarMusic(): void {
+    if (!this.warMusicStarted) {
+      return;
+    }
+    this.warMusicStarted = false;
+    if (this.warMusicTimer !== null) {
+      window.clearInterval(this.warMusicTimer);
+      this.warMusicTimer = null;
+    }
+    const context = this.context;
+    const bus = this.warMusicBus;
+    this.warMusicBus = null;
+    if (context && bus) {
+      bus.gain.setTargetAtTime(0, context.currentTime, 0.08);
+      window.setTimeout(() => bus.disconnect(), 420);
+    }
+  }
+
+  private applyWarMusicIntensity(force = false): void {
+    if (!this.context || !this.warMusicBus) {
+      return;
+    }
+    this.warMusicBus.gain.setTargetAtTime(
+      0.34 + this.warMusicIntensity * 0.34,
+      this.context.currentTime,
+      force ? 0.05 : 0.4,
+    );
+  }
+
+  private scheduleWarMusic(): void {
+    const context = this.context;
+    if (!context || !this.warMusicStarted) {
+      return;
+    }
+    const stepDuration = 60 / 76 / 4;
+    if (this.warMusicNextNoteTime < context.currentTime - 0.05) {
+      this.warMusicNextNoteTime = context.currentTime + 0.05;
+    }
+    while (this.warMusicNextNoteTime < context.currentTime + 0.28) {
+      this.scheduleWarMusicStep(
+        this.warMusicStep,
+        this.warMusicNextNoteTime - context.currentTime,
+      );
+      this.warMusicNextNoteTime += stepDuration;
+      this.warMusicStep = (this.warMusicStep + 1) % 64;
+    }
+  }
+
+  private scheduleWarMusicStep(step: number, delay: number): void {
+    const bus = this.warMusicBus;
+    if (!bus) {
+      return;
+    }
+    const intensity = this.warMusicIntensity;
+    const bar = Math.floor(step / 16);
+    const stepInBar = step % 16;
+    const chords = [
+      { root: 73.42, pad: [146.83, 174.61, 220.0] },
+      { root: 58.27, pad: [116.54, 146.83, 174.61] },
+      { root: 49.0, pad: [98.0, 116.54, 146.83] },
+      { root: 55.0, pad: [110.0, 138.59, 164.81] },
+    ];
+    const chord = chords[bar]!;
+
+    if (stepInBar === 0) {
+      for (const frequency of chord.pad) {
+        this.tone({
+          frequency,
+          duration: stepDurationForBar(),
+          type: 'triangle',
+          volume: 0.032 + intensity * 0.012,
+          delay,
+          destination: bus,
+        });
+        this.tone({
+          frequency: frequency * 1.003,
+          duration: stepDurationForBar(),
+          type: 'sine',
+          volume: 0.018,
+          delay,
+          destination: bus,
+        });
+      }
+    }
+
+    if (stepInBar % 2 === 0) {
+      const bassFrequency = stepInBar === 14 ? chord.root * 1.5 : chord.root;
+      this.tone({
+        frequency: bassFrequency,
+        endFrequency: bassFrequency * 0.985,
+        duration: 0.17,
+        type: 'sawtooth',
+        volume: 0.055 + intensity * 0.035,
+        delay,
+        destination: bus,
+      });
+    }
+
+    if (stepInBar % 4 === 0) {
+      this.tone({
+        frequency: 118,
+        endFrequency: 36,
+        duration: 0.14,
+        type: 'sine',
+        volume: 0.13 + intensity * 0.05,
+        delay,
+        destination: bus,
+      });
+    }
+    if (stepInBar === 4 || stepInBar === 12) {
+      this.noise({
+        duration: 0.12,
+        volume: 0.045 + intensity * 0.02,
+        filterFrequency: 1800,
+        filterEndFrequency: 700,
+        type: 'bandpass',
+        delay,
+        destination: bus,
+      });
+    }
+    if (stepInBar % 2 === 1) {
+      this.noise({
+        duration: stepInBar === 15 ? 0.09 : 0.035,
+        volume: stepInBar === 15 ? 0.024 : 0.013,
+        filterFrequency: 7200,
+        type: 'highpass',
+        delay,
+        destination: bus,
+      });
+    }
+
+    const melody: Record<number, number> = {
+      0: 293.66,
+      6: 349.23,
+      10: 440.0,
+      14: 392.0,
+      16: 233.08,
+      20: 293.66,
+      26: 261.63,
+      30: 233.08,
+      32: 196.0,
+      38: 233.08,
+      44: 293.66,
+      50: 233.08,
+      48: 277.18,
+      54: 329.63,
+      58: 440.0,
+      62: 415.3,
+    };
+    const leadFrequency = melody[step];
+    if (leadFrequency) {
+      this.tone({
+        frequency: leadFrequency,
+        duration: 0.24,
+        type: 'triangle',
+        volume: 0.042 + intensity * 0.014,
+        delay,
+        destination: bus,
+      });
+      this.tone({
+        frequency: leadFrequency,
+        duration: 0.2,
+        type: 'sine',
+        volume: 0.016,
+        delay: delay + 0.29,
+        destination: bus,
+      });
+    }
+
+    function stepDurationForBar(): number {
+      return (60 / 76) * 4 * 0.96;
+    }
+  }
+
   private readMutedPreference(): boolean {
     try {
       return window.localStorage.getItem(AUDIO_MUTED_KEY) === '1';
@@ -551,7 +774,7 @@ export class SoundEffectSystem {
     const volume = Math.max(0.0001, options.volume ?? 0.1);
     gain.gain.setValueAtTime(volume, startAt);
     gain.gain.exponentialRampToValueAtTime(0.0001, startAt + options.duration);
-    oscillator.connect(gain).connect(master);
+    oscillator.connect(gain).connect(options.destination ?? master);
     oscillator.start(startAt);
     oscillator.stop(startAt + options.duration + 0.02);
   }
@@ -579,7 +802,7 @@ export class SoundEffectSystem {
     const volume = Math.max(0.0001, options.volume ?? 0.1);
     gain.gain.setValueAtTime(volume, startAt);
     gain.gain.exponentialRampToValueAtTime(0.0001, startAt + options.duration);
-    source.connect(filter).connect(gain).connect(master);
+    source.connect(filter).connect(gain).connect(options.destination ?? master);
     source.start(startAt, Math.random() * 0.5);
     source.stop(startAt + options.duration + 0.02);
   }

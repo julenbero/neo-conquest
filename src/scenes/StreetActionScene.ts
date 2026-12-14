@@ -494,6 +494,7 @@ export class StreetActionScene extends Phaser.Scene {
 
     this.createActiveRunnerBeam();
     soundEffects.startWarAmbience();
+    soundEffects.startWarMusic();
 
     const handleDamage = (event: CombatDamageEvent): void => {
       soundEffects.play('hit', event.crit ? 1.25 : 1);
@@ -523,6 +524,7 @@ export class StreetActionScene extends Phaser.Scene {
       this.events.off(PLAYER_FIRED_EVENT, handlePlayerFired);
       this.events.off(Phaser.Scenes.Events.POST_UPDATE, syncDepths);
       this.scale.off(Phaser.Scale.Events.RESIZE, this.handleResize);
+      soundEffects.stopWarMusic();
       soundEffects.stopWarAmbience();
       this.saveSquadSnapshot();
       this.activeRunnerBeam?.destroy();
@@ -722,6 +724,7 @@ export class StreetActionScene extends Phaser.Scene {
   private updateWarAmbienceIntensity(): void {
     if (this.resolutionPending) {
       soundEffects.setWarAmbienceIntensity(0.18);
+      soundEffects.setWarMusicIntensity(0.2);
       return;
     }
     const remaining = Phaser.Math.Clamp(this.enemyAiSystem.remaining, 0, 10);
@@ -738,7 +741,8 @@ export class StreetActionScene extends Phaser.Scene {
     if (hpFraction < 0.35) {
       intensity += 0.12;
     }
-    soundEffects.setWarAmbienceIntensity(intensity);
+    soundEffects.setWarMusicIntensity(intensity);
+    soundEffects.setWarAmbienceIntensity(intensity * 0.45);
   }
 
   /** Muestra en pantalla qué teclas de movimiento se están pulsando. */
