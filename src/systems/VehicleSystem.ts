@@ -310,48 +310,57 @@ export class VehicleSystem {
     this.vehicle.setRotation(0);
 
     let key: string;
+    let flipX: boolean;
     if (this.wrecked) {
       key = VEHICLE_WRECKED_TEXTURES[this.baseTextureKey];
+      flipX = Math.cos(this.heading) < 0;
     } else if (this.hp / VEHICLE_MAX_HP <= VEHICLE_DAMAGE_RATIO) {
       key = VEHICLE_DAMAGED_TEXTURES[this.baseTextureKey];
+      flipX = Math.cos(this.heading) < 0;
     } else {
-      key = this.vehicleDirKeyForAngle(this.heading);
+      const direction = this.vehicleDirectionForAngle(this.heading);
+      key = direction.key;
+      flipX = direction.flipX;
     }
     if (key && this.scene.textures.exists(key) && key !== this.conditionTextureKey) {
       this.conditionTextureKey = key;
       this.vehicle.setTexture(key);
       applyVehicleSpriteSize(this.vehicle);
     }
-    const normalized =
-      ((this.heading % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-    this.vehicle.setFlipX(Math.cos(normalized) < 0);
+    this.vehicle.setFlipX(flipX);
   }
 
   /**
-   * Devuelve la clave de la vista direccional para el ángulo dado. Los
-   * sectores de 45° se asignan a dir_e, dir_se, dir_s, dir_se (espejado),
-   * dir_w, dir_nw (espejado), dir_n, dir_ne; el espejado se aplica con
-   * setFlipX cuando la vista natural apunta a la izquierda.
+   * Devuelve la vista direccional y su espejado para el ángulo dado.
+   * Las vistas W y NW ya miran a la izquierda en la hoja, así que solo el
+   * sector SW necesita espejar la vista SE; espejar también W/NW las
+   * invertía y hacía parecer que el vehículo circulaba en reversa.
    */
-  private vehicleDirKeyForAngle(angle: number): string {
+  private vehicleDirectionForAngle(angle: number): {
+    key: string;
+    flipX: boolean;
+  } {
     const normalized =
       ((angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
     const sector = Math.round(normalized / (Math.PI / 4)) % 8;
-    const suffixes = [
-      'DirE',
-      'DirSE',
-      'DirS',
-      'DirSE',
-      'DirW',
-      'DirNW',
-      'DirN',
-      'DirNE',
+    const directions = [
+      { suffix: 'DirE', flipX: false },
+      { suffix: 'DirSE', flipX: false },
+      { suffix: 'DirS', flipX: false },
+      { suffix: 'DirSE', flipX: true },
+      { suffix: 'DirW', flipX: false },
+      { suffix: 'DirNW', flipX: false },
+      { suffix: 'DirN', flipX: false },
+      { suffix: 'DirNE', flipX: false },
     ];
-    const suffix = suffixes[sector];
+    const direction = directions[sector]!;
     const base = this.baseTextureKey.replace('vehicle_', '');
-    return (VEHICLE_TEXTURE_KEYS as unknown as Record<string, string>)[
-      `${base}${suffix}`
-    ];
+    return {
+      key: (VEHICLE_TEXTURE_KEYS as unknown as Record<string, string>)[
+        `${base}${direction.suffix}`
+      ],
+      flipX: direction.flipX,
+    };
   }
 
   /** Humo y llamas cuando la integridad del vehículo es baja. */
