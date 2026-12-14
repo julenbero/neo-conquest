@@ -105,7 +105,9 @@ Detalle completo de reglas en el panel **REGLAS DEL JUEGO** del menú principal.
                │                               │
                ▼                               ▼
      API Gateway (REST)              Cognito User Pool
-     ├─ POST /turn                   └─ JWT (RS256) para POST /scores
+     ├─ GET  /world-state            └─ JWT (RS256) para POST /scores
+     ├─ POST /turn
+     ├─ POST /conquests
      ├─ GET  /ranking
      └─ POST /scores
                │
@@ -122,6 +124,7 @@ Detalle completo de reglas en el panel **REGLAS DEL JUEGO** del menú principal.
 - La función de **ranking** solo puede hacer CRUD sobre `neo-district-players`.
 - El frontend habla con Cognito mediante la API pública JSON-RPC —sin SDK de Amplify— y guarda la sesión en `localStorage`.
 - `POST /scores` verifica firma RS256 contra el JWKS del User Pool, emisor, audiencia/cliente y expiración antes de escribir.
+- El frontend se despliega en **S3 + CloudFront** —bucket privado con OAC, HTTPS y fallback SPA— aprovisionados por el mismo stack SAM; tras `sam deploy`, se publica con `./scripts/deploy-frontend.sh`.
 
 ### Variables de entorno
 
@@ -134,7 +137,7 @@ VITE_COGNITO_CLIENT_ID=<app-client-id>
 
 Sin estas variables el juego funciona igual en local: el menú muestra `LOCAL FALLBACK`, el botón Ranking permanece oculto y los turnos se simulan en el cliente.
 
-> ⚠ Brechas conocidas de integración: el frontend aún no envía `sessionId` a `/turn` y la plantilla todavía no expone `GET /world-state`.
+> El mundo territorial compartido se sincroniza con `GET /world-state`, `POST /turn` y `POST /conquests`: cada conquista publicada actualiza el snapshot global que verán los demás clientes al cargar el mapa.
 
 ---
 

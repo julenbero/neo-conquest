@@ -66,6 +66,28 @@ Resources:
           Properties:
             Path: /turn
             Method: post
+            Cors:
+              AllowOrigin: "'*'"
+              AllowHeaders: "'Authorization,Content-Type'"
+              AllowMethods: "'GET,POST,OPTIONS'"
+        WorldStateApi:
+          Type: Api
+          Properties:
+            Path: /world-state
+            Method: get
+            Cors:
+              AllowOrigin: "'*'"
+              AllowHeaders: "'Authorization,Content-Type'"
+              AllowMethods: "'GET,POST,OPTIONS'"
+        ConquestsApi:
+          Type: Api
+          Properties:
+            Path: /conquests
+            Method: post
+            Cors:
+              AllowOrigin: "'*'"
+              AllowHeaders: "'Authorization,Content-Type'"
+              AllowMethods: "'GET,POST,OPTIONS'"
 
   PlayersTable:
     Type: AWS::DynamoDB::Table
@@ -171,7 +193,100 @@ Resources:
               AllowHeaders: "'Authorization,Content-Type'"
               AllowMethods: "'GET,POST,OPTIONS'"
 
+  FrontendBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+
+  FrontendOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: neo-district-frontend-oac
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  FrontendDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: Neo-District Conquest frontend
+        DefaultRootObject: index.html
+        HttpVersion: http2
+        PriceClass: PriceClass_100
+        Origins:
+          - Id: FrontendOrigin
+            DomainName: !GetAtt FrontendBucket.RegionalDomainName
+            OriginAccessControlId: !Ref FrontendOriginAccessControl
+            S3OriginConfig: {}
+        DefaultCacheBehavior:
+          TargetOriginId: FrontendOrigin
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods:
+            - GET
+            - HEAD
+            - OPTIONS
+          CachedMethods:
+            - GET
+            - HEAD
+          Compress: true
+          ForwardedValues:
+            QueryString: false
+            Cookies:
+              Forward: none
+          MinTTL: 0
+          DefaultTTL: 86400
+          MaxTTL: 31536000
+        CustomErrorResponses:
+          - ErrorCode: 404
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+            ErrorCachingMinTTL: 0
+          - ErrorCode: 403
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+            ErrorCachingMinTTL: 0
+        ViewerCertificate:
+          CloudFrontDefaultCertificate: true
+
+  FrontendBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref FrontendBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowCloudFrontServicePrincipalReadOnly
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub 'arn:aws:s3:::${FrontendBucket}/*'
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/${FrontendDistribution}'
+
 Outputs:
+  FrontendBucketName:
+    Description: Bucket S3 del frontend compilado.
+    Value: !Ref FrontendBucket
+
+  WebsiteUrl:
+    Description: URL pública del frontend (CloudFront, HTTPS).
+    Value: !Sub 'https://${FrontendDistribution.DomainName}'
+
+  CloudFrontDistributionId:
+    Description: ID de la distribución para invalidaciones.
+    Value: !Ref FrontendDistribution
+
   ApiBaseUrl:
     Description: Base URL de la API para VITE_AWS_API_URL.
     Value: !Sub 'https://${ServerlessRestApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/Prod'

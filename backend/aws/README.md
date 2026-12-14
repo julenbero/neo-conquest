@@ -4,9 +4,9 @@ Backend serverless mínimo para resolver el turno táctico de las facciones riva
 
 ## Estructura
 
-- `turnHandler.ts`: Lambda `POST /turn` (Node.js 20+).
+- `turnHandler.ts`: Lambda `GET /world-state`, `POST /turn` y `POST /conquests` (Node.js 20+).
 - `rankingHandler.ts`: Lambda `GET /ranking` y `POST /scores` con JWT de Cognito.
-- `template.yaml`: SAM con `AWS::Serverless::Function`, tablas DynamoDB, Cognito e IAM.
+- `template.yaml`: SAM con `AWS::Serverless::Function`, tablas DynamoDB, Cognito, hosting S3 + CloudFront e IAM.
 - `package.json`: dependencias del handler.
 
 ## Variables de entorno
@@ -26,7 +26,13 @@ Requisitos: AWS CLI configurado, SAM CLI y Node.js 20+.
 cd backend/aws
 npm install
 sam build
-sam deploy --guided   # stack neo-district-backend, permite /turn, tabla y modelo
+sam deploy --guided   # stack neo-district-backend: API, ranking, Cognito y hosting
+```
+
+El stack también crea el bucket del frontend y la distribución CloudFront. Tras el primer despliegue, pública el build con:
+
+```bash
+./scripts/deploy-frontend.sh neo-district-backend <region>
 ```
 
 Al terminar, usa estos outputs en el frontend (`.env.local`):
@@ -75,6 +81,11 @@ Respuesta:
 `source` vale `bedrock` si el modelo respondió con movimientos válidos o `fallback`
 si no hay acceso al modelo, falló o superó el timeout. En ambos casos la respuesta
 mantiene la misma forma y nunca rompe el turno del juego.
+
+El snapshot resultante del turno también se guarda como mundo global (`GLOBAL_WORLD`):
+
+- `GET /world-state` devuelve ese snapshot compartido si ya fue inicializado.
+- `POST /conquests` con `{ sessionId, districtId, districts, lastAction }` publica una conquista del jugador en el mismo snapshot global. La Lambda valida que el distrito exista y que su dueño sea la facción del jugador antes de guardarlo.
 
 ## Ranking y login
 

@@ -3,6 +3,7 @@ import districtsData from '../data/districts.json';
 import {
   fetchWorldState,
   processFactionTurn,
+  publishConquest,
 } from '../services/awsService';
 import {
   CAMPAIGN_SAVE_KEY,
@@ -1836,6 +1837,7 @@ export class StrategyScene extends Phaser.Scene {
     );
     this.lastAction = `incursión estratégica ${this.shortName(district)} ${outcome}`;
     if (outcome === 'capture') {
+      void publishConquest(this.mapData.districts, district.id);
       this.showConquestRewards(district);
     }
   }
@@ -1958,6 +1960,7 @@ export class StrategyScene extends Phaser.Scene {
         .setColor('#4ade80');
     }
     if (result.conquered) {
+      void publishConquest(this.mapData.districts, district.id);
       this.showConquestRewards(district);
     }
     this.checkBankruptcy();

@@ -13,6 +13,24 @@ import type { District, StrategyMapData } from '../types/strategy';
  */
 
 const REQUEST_TIMEOUT_MS = 2500;
+const WORLD_SESSION_KEY = 'ndc-world-session-id';
+
+/** ID de sesión estable del mundo compartido, persistente entre visitas. */
+export function getWorldSessionId(): string {
+  try {
+    let sessionId = window.localStorage.getItem(WORLD_SESSION_KEY);
+    if (!sessionId) {
+      sessionId =
+        typeof crypto !== 'undefined' && 'randomUUID' in crypto
+          ? crypto.randomUUID()
+          : `session-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      window.localStorage.setItem(WORLD_SESSION_KEY, sessionId);
+    }
+    return sessionId;
+  } catch {
+    return 'neo-district-session';
+  }
+}
 
 /** Origen del estado: API en la nube o simulación local. */
 export type WorldStateSource = 'AWS' | 'LOCAL FALLBACK';
@@ -175,7 +193,11 @@ export async function processFactionTurn(
 ): Promise<FactionTurnResult> {
   const payload = await requestJson('/turn', {
     method: 'POST',
-    body: JSON.stringify({ districts, lastAction }),
+    body: JSON.stringify({
+      sessionId: getWorldSessionId(),
+      districts,
+      lastAction,
+    }),
   });
 
   if (isRecord(payload)) {
@@ -195,6 +217,30 @@ export async function processFactionTurn(
   }
 
   return runLocalFactionTurn(districts, lastAction);
+}
+
+/**
+ * Publica una conquista en el mundo global compartido.
+ * Devuelve los distritos actualizados o `null` si el servicio no respondió;
+ * en ese caso la campaña local conserva su propio estado.
+ */
+export async function publishConquest(
+  districts: District[],
+  districtId: string,
+): Promise<District[] | null> {
+  const payload = await requestJson('/conquests', {
+    method: 'POST',
+    body: JSON.stringify({
+      sessionId: getWorldSessionId(),
+      districtId,
+      districts,
+      lastAction: `conquest ${districtId}`,
+    }),
+  });
+  if (!isRecord(payload)) {
+    return null;
+  }
+  return parseDistricts(payload.districts);
 }
 
 /** Turno rival simulado: refuerza un distrito propio o presiona a un rival. */

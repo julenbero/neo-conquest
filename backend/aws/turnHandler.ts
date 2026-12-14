@@ -30,6 +30,7 @@ interface TurnRequest {
   sessionId: string;
   districts: DistrictState[];
   lastAction: string;
+  districtId?: string;
 }
 
 interface TurnResult {
@@ -49,10 +50,15 @@ interface ModelTurn {
 }
 
 interface LambdaEvent {
+  httpMethod?: string;
+  resource?: string;
+  path?: string;
   body?: string | null;
   isBase64Encoded?: boolean;
   [key: string]: unknown;
 }
+
+const GLOBAL_SESSION_ID = 'GLOBAL_WORLD';
 
 interface LambdaResponse {
   statusCode: number;
@@ -145,7 +151,14 @@ function parseRequest(event: LambdaEvent): TurnRequest | null {
     return null;
   }
 
-  return { sessionId, districts, lastAction };
+  const districtId =
+    typeof payload.districtId === 'string' ? payload.districtId.trim() : '';
+  return {
+    sessionId,
+    districts,
+    lastAction,
+    districtId: districtId || undefined,
+  };
 }
 
 async function loadSession(
@@ -234,14 +247,14 @@ function buildPrompt(request: TurnRequest): string {
   });
 
   return [
-    'Eres el motor táctico de un juego de estrategia cyberpunk.',
+    'Eres el comandante rival de Neo-Andes (Aegis Corp) en un juego de estrategia cyberpunk.',
     'Distritos (id|dueño|guarnición|vecinos):',
     ...lines,
-    `Última acción del jugador: ${request.lastAction || 'ninguna'}.`,
-    'Propón 1-2 movimientos de facciones rivales: refuerza un distrito propio o presiona uno rival.',
+    `Última acción del jugador: ${request.lastAction || 'ninguna'}. Analiza ese movimiento y responde como comandante rival.`,
+    'Decide 1-2 movimientos de las facciones rivales: refuerza un distrito propio o presiona uno rival.',
     'Responde SOLO con JSON válido, sin markdown, con esta forma:',
-    '{"moves":[{"districtId":"d01_slums","garrisonDelta":1}],"intelMessage":"texto breve"}',
-    'Reglas: garrisonDelta entre -1 y 2; nunca dejes una guarnición menor que 1; intelMessage máximo 140 caracteres, en español.',
+    '{"moves":[{"districtId":"d01_slums","garrisonDelta":1}],"intelMessage":"mensaje breve de amenaza del comandante"}',
+    'Reglas: garrisonDelta entre -1 y 2; nunca dejes una guarnición menor que 1; intelMessage máximo 140 caracteres, en español, con tono de comandante rival.',
   ].join('\n');
 }
 
@@ -486,9 +499,35 @@ async function resolveTurn(request: TurnRequest): Promise<TurnResult> {
   return buildFallbackTurn(request.districts);
 }
 
+function nextTurnNumber(stored: Record<string, unknown> | null): number {
+  const storedTurn = stored?.turn;
+  return (typeof storedTurn === 'number' ? storedTurn : 0) + 1;
+}
+
 export const handler = async (
   event: LambdaEvent,
 ): Promise<LambdaResponse> => {
+  const method = (event.httpMethod ?? 'POST').toUpperCase();
+  const path = event.resource ?? event.path ?? '';
+
+  // Estado territorial global compartido por todos los clientes.
+  if (method === 'GET' && path.endsWith('/world-state')) {
+    const stored = await loadSession(GLOBAL_SESSION_ID);
+    const districts = Array.isArray(stored?.districts)
+      ? stored.districts.filter(isDistrictState)
+      : [];
+    if (districts.length === 0) {
+      return jsonResponse(404, { message: 'World state not initialized.' });
+    }
+    return jsonResponse(200, {
+      districts,
+      intelMessage:
+        typeof stored?.intelMessage === 'string'
+          ? stored.intelMessage
+          : 'Estado del mundo sincronizado.',
+    });
+  }
+
   const request = parseRequest(event);
 
   if (!request) {
@@ -497,12 +536,44 @@ export const handler = async (
     });
   }
 
+  // Publica una conquista del jugador en el mundo global.
+  if (method === 'POST' && path.endsWith('/conquests')) {
+    const conquered = request.districts.find(
+      (district) => district.id === request.districtId,
+    );
+    if (
+      !request.districtId ||
+      !conquered ||
+      inferPlayerFaction(request.districts) !== conquered.owner
+    ) {
+      return jsonResponse(400, { error: 'Conquest not confirmed.' });
+    }
+    const result: TurnResult = {
+      districts: request.districts,
+      intelMessage: `Distrito ${request.districtId} conquistado.`,
+      source: 'fallback',
+    };
+    const globalTurn = nextTurnNumber(await loadSession(GLOBAL_SESSION_ID));
+    await saveSession(
+      { ...request, sessionId: GLOBAL_SESSION_ID },
+      globalTurn,
+      result,
+    );
+    return jsonResponse(200, result);
+  }
+
   const stored = await loadSession(request.sessionId);
-  const storedTurn = stored?.turn;
-  const turn = (typeof storedTurn === 'number' ? storedTurn : 0) + 1;
+  const turn = nextTurnNumber(stored);
 
   const result = await resolveTurn(request);
   await saveSession(request, turn, result);
+
+  const globalTurn = nextTurnNumber(await loadSession(GLOBAL_SESSION_ID));
+  await saveSession(
+    { ...request, sessionId: GLOBAL_SESSION_ID },
+    globalTurn,
+    result,
+  );
 
   return jsonResponse(200, result);
 };
