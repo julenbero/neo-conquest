@@ -8,7 +8,6 @@ import {
 import {
   SQUAD_SNAPSHOT_KEY,
   type District,
-  type DistrictRoute,
   type Faction,
   type IncursionData,
   type IncursionResult,
@@ -78,12 +77,10 @@ interface DistrictView {
   center: Phaser.Math.Vector2;
   territory: Phaser.GameObjects.Graphics;
   outline: Phaser.GameObjects.Graphics;
-  emblem: Phaser.GameObjects.Graphics;
   illustration: Phaser.GameObjects.Image;
   illustrationGlow: Phaser.GameObjects.Graphics;
   illustrationWash: Phaser.GameObjects.Graphics;
   illustrationBaseScale: number;
-  code: Phaser.GameObjects.Text;
   troops: Phaser.GameObjects.Text;
   name: Phaser.GameObjects.Text;
   hovered: boolean;
@@ -303,70 +300,6 @@ function clipSegmentToPolygon(
   return [x1 + dx * t0, y1 + dy * t0, x1 + dx * t1, y1 + dy * t1];
 }
 
-/** Distancia desde el centro hasta el borde del polígono en una dirección. */
-function rayBoundaryDistance(
-  points: Phaser.Math.Vector2[],
-  cx: number,
-  cy: number,
-  dx: number,
-  dy: number,
-): number {
-  let best = 0;
-
-  for (let index = 0; index < points.length; index += 1) {
-    const a = points[index]!;
-    const b = points[(index + 1) % points.length]!;
-    const ex = b.x - a.x;
-    const ey = b.y - a.y;
-    const denominator = dx * ey - dy * ex;
-
-    if (Math.abs(denominator) < 1e-9) {
-      continue;
-    }
-
-    const rx = a.x - cx;
-    const ry = a.y - cy;
-    const t = (rx * ey - ry * ex) / denominator;
-
-    if (t <= 0) {
-      continue;
-    }
-
-    const px = cx + dx * t;
-    const py = cy + dy * t;
-    const u =
-      Math.abs(ex) > Math.abs(ey) ? (px - a.x) / ex : (py - a.y) / ey;
-
-    if (u >= -1e-6 && u <= 1 + 1e-6) {
-      best = Math.max(best, t);
-    }
-  }
-
-  return best;
-}
-
-function regularPolygon(
-  cx: number,
-  cy: number,
-  radius: number,
-  sides: number,
-  rotation = 0,
-): Phaser.Math.Vector2[] {
-  const points: Phaser.Math.Vector2[] = [];
-
-  for (let index = 0; index < sides; index += 1) {
-    const angle = rotation + (Math.PI * 2 * index) / sides;
-    points.push(
-      new Phaser.Math.Vector2(
-        cx + Math.cos(angle) * radius,
-        cy + Math.sin(angle) * radius,
-      ),
-    );
-  }
-
-  return points;
-}
-
 const strategyData = districtsData as unknown as StrategyMapData;
 
 /**
@@ -380,16 +313,14 @@ const INITIAL_DISTRICTS: District[] = strategyData.districts.map(cloneDistrict);
  *
  * Mapa estratégico de Neo-Andes Megacity: los distritos se dibujan como
  * territorios irregulares encajados (estilo tablero Risk) con borde neón,
- * rutas direccionales, emblemas de facción y un HUD táctico de campaña.
+ * ilustraciones isométricas y un HUD táctico de campaña.
  */
 export class StrategyScene extends Phaser.Scene {
   private mapData!: StrategyMapData;
   private readonly factionsById = new Map<string, Faction>();
   private readonly districtsById = new Map<string, District>();
   private readonly positions = new Map<string, Phaser.Math.Vector2>();
-  private routes: DistrictRoute[] = [];
   private districtViews: DistrictView[] = [];
-  private routesGraphics!: Phaser.GameObjects.Graphics;
   private selectionOutline!: Phaser.GameObjects.Graphics;
   private selectedId: string | null = null;
 
@@ -518,11 +449,7 @@ export class StrategyScene extends Phaser.Scene {
     this.createHeader();
 
     this.computeDistrictPositions();
-    this.routes = this.buildRoutes();
-
-    this.routesGraphics = this.add.graphics().setDepth(5);
     this.createTerritories();
-    this.drawRoutes();
 
     this.selectionOutline = this.add
       .graphics()
@@ -829,30 +756,6 @@ export class StrategyScene extends Phaser.Scene {
     }
   }
 
-  /** Rutas únicas derivadas de los `neighbors` (cada par una sola vez). */
-  private buildRoutes(): DistrictRoute[] {
-    const routes: DistrictRoute[] = [];
-    const seen = new Set<string>();
-
-    for (const district of this.mapData.districts) {
-      for (const neighborId of district.neighbors) {
-        if (!this.districtsById.has(neighborId)) {
-          continue;
-        }
-
-        const key = [district.id, neighborId].sort().join('|');
-        if (seen.has(key)) {
-          continue;
-        }
-
-        seen.add(key);
-        routes.push({ from: district.id, to: neighborId });
-      }
-    }
-
-    return routes;
-  }
-
   // ---------------------------------------------------------------------
   // Territorios
   // ---------------------------------------------------------------------
@@ -889,7 +792,6 @@ export class StrategyScene extends Phaser.Scene {
         .graphics()
         .setDepth(5)
         .setBlendMode(Phaser.BlendModes.ADD);
-      const emblem = this.add.graphics().setDepth(7);
 
       const centroidX =
         points.reduce((sum, point) => sum + point.x, 0) / points.length;
@@ -938,23 +840,10 @@ export class StrategyScene extends Phaser.Scene {
         maskGraphics.setVisible(false);
       }
 
-      const code = this.add
-        .text(center.x, center.y - 42, this.shortCode(district), {
-          fontFamily: FONT_FAMILY,
-          fontSize: '11px',
-          fontStyle: 'bold',
-          letterSpacing: 1,
-          color: toCss(color),
-          backgroundColor: '#050a14',
-          padding: { x: 5, y: 2 },
-        })
-        .setOrigin(0.5)
-        .setDepth(8);
-
       const troops = this.add
         .text(
           center.x,
-          center.y + 10,
+          center.y - 6,
           this.formatGarrison(district.garrison),
           {
             fontFamily: FONT_FAMILY,
@@ -968,7 +857,7 @@ export class StrategyScene extends Phaser.Scene {
         .setShadow(0, 0, toCss(color), 8, true, true);
 
       const name = this.add
-        .text(center.x, center.y + 28, this.shortName(district), {
+        .text(center.x, center.y + 12, this.shortName(district), {
           fontFamily: FONT_FAMILY,
           fontSize: '9px',
           color: '#94a3b8',
@@ -986,12 +875,10 @@ export class StrategyScene extends Phaser.Scene {
         center,
         territory,
         outline,
-        emblem,
         illustration,
         illustrationGlow,
         illustrationWash,
         illustrationBaseScale,
-        code,
         troops,
         name,
         hovered: false,
@@ -1013,7 +900,6 @@ export class StrategyScene extends Phaser.Scene {
 
       this.districtViews.push(view);
       this.paintTerritory(view);
-      this.paintEmblem(view);
     }
   }
 
@@ -1124,60 +1010,6 @@ export class StrategyScene extends Phaser.Scene {
     }
   }
 
-  /** Emblema geométrico de la facción que controla el territorio. */
-  private paintEmblem(view: DistrictView): void {
-    const graphics = view.emblem;
-    graphics.clear();
-
-    const { x } = view.center;
-    const y = view.center.y - 16;
-    const color = view.color;
-    const factionId = view.district.owner;
-
-    graphics.fillStyle(0x030712, 0.94);
-    graphics.fillCircle(x, y, 16);
-    graphics.lineStyle(1.5, color, 0.9);
-    graphics.strokeCircle(x, y, 16);
-    graphics.lineStyle(1, color, 0.22);
-    graphics.strokeCircle(x, y, 20);
-
-    graphics.fillStyle(color, 0.95);
-
-    switch (factionId) {
-      case 'player_runners':
-        graphics.fillTriangle(x, y - 8, x + 7, y + 6, x - 7, y + 6);
-        graphics.fillStyle(0x030712, 1);
-        graphics.fillTriangle(x, y - 3, x + 3, y + 3, x - 3, y + 3);
-        break;
-      case 'corp_aegis':
-        graphics.fillPoints(regularPolygon(x, y, 8, 5, -Math.PI / 2), true);
-        graphics.fillStyle(0x030712, 1);
-        graphics.fillCircle(x, y, 2.6);
-        break;
-      case 'iron_drifters':
-        graphics.fillPoints(regularPolygon(x, y, 8, 6, 0), true);
-        graphics.fillStyle(0x030712, 1);
-        graphics.fillCircle(x, y, 3);
-        break;
-      case 'neon_kobra':
-        graphics.fillPoints(
-          [
-            new Phaser.Math.Vector2(x, y - 9),
-            new Phaser.Math.Vector2(x + 8, y),
-            new Phaser.Math.Vector2(x, y + 9),
-            new Phaser.Math.Vector2(x - 8, y),
-          ],
-          true,
-        );
-        graphics.fillStyle(0x030712, 1);
-        graphics.fillRect(x - 1.5, y - 5, 3, 10);
-        break;
-      default:
-        graphics.fillCircle(x, y, 6);
-        break;
-    }
-  }
-
   private selectDistrict(id: string): void {
     const district = this.districtsById.get(id);
     const view = this.districtViews.find((entry) => entry.district.id === id);
@@ -1196,7 +1028,6 @@ export class StrategyScene extends Phaser.Scene {
       this.paintTerritory(entry);
     }
 
-    this.drawRoutes(id);
     this.drawSelectionOutline(view, color);
     this.updatePanel(district);
   }
@@ -1218,139 +1049,6 @@ export class StrategyScene extends Phaser.Scene {
       repeat: -1,
       ease: 'Sine.easeInOut',
     });
-  }
-
-  /** Rutas bidireccionales dibujadas como flechas entre territorios. */
-  private drawRoutes(highlightId?: string): void {
-    this.routesGraphics.clear();
-
-    for (const route of this.routes) {
-      const fromView = this.districtViews.find(
-        (view) => view.district.id === route.from,
-      );
-      const toView = this.districtViews.find(
-        (view) => view.district.id === route.to,
-      );
-
-      if (!fromView || !toView) {
-        continue;
-      }
-
-      const from = fromView.center;
-      const to = toView.center;
-      const dx = to.x - from.x;
-      const dy = to.y - from.y;
-      const distance = Math.hypot(dx, dy);
-
-      if (distance < 1) {
-        continue;
-      }
-
-      const ux = dx / distance;
-      const uy = dy / distance;
-      const exit = rayBoundaryDistance(
-        fromView.points,
-        from.x,
-        from.y,
-        ux,
-        uy,
-      );
-      const entry = rayBoundaryDistance(
-        toView.points,
-        to.x,
-        to.y,
-        -ux,
-        -uy,
-      );
-
-      const startOffset = Math.max(
-        10,
-        Math.min(exit * 0.65, distance * 0.28),
-      );
-      const startX = from.x + ux * startOffset;
-      const startY = from.y + uy * startOffset;
-      const endX = to.x - ux * (entry + 4);
-      const endY = to.y - uy * (entry + 4);
-
-      if (Math.hypot(endX - startX, endY - startY) < 14) {
-        continue;
-      }
-
-      const highlighted =
-        highlightId !== undefined &&
-        (route.from === highlightId || route.to === highlightId);
-
-      if (highlighted) {
-        this.routesGraphics.lineStyle(4, 0x22d3ee, 0.14);
-        this.routesGraphics.lineBetween(startX, startY, endX, endY);
-        this.routesGraphics.lineStyle(2, 0x7dd3fc, 0.9);
-        this.routesGraphics.lineBetween(startX, startY, endX, endY);
-        this.drawArrowHead(endX, endY, ux, uy, 10, 0x7dd3fc, 0.95);
-      } else {
-        const color = fromView.color;
-        this.routesGraphics.lineStyle(2, color, 0.34);
-        this.drawDashedLine(startX, startY, endX, endY, 7, 6);
-        this.drawArrowHead(endX, endY, ux, uy, 8, color, 0.6);
-      }
-    }
-  }
-
-  /** Traza una ruta discontinua entre dos puntos. */
-  private drawDashedLine(
-    x1: number,
-    y1: number,
-    x2: number,
-    y2: number,
-    dash: number,
-    gap: number,
-  ): void {
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    const length = Math.hypot(dx, dy);
-
-    if (length < 1) {
-      return;
-    }
-
-    const ux = dx / length;
-    const uy = dy / length;
-
-    for (let offset = 0; offset < length; offset += dash + gap) {
-      const end = Math.min(offset + dash, length);
-      this.routesGraphics.lineBetween(
-        x1 + ux * offset,
-        y1 + uy * offset,
-        x1 + ux * end,
-        y1 + uy * end,
-      );
-    }
-  }
-
-  private drawArrowHead(
-    x: number,
-    y: number,
-    ux: number,
-    uy: number,
-    size: number,
-    color: number,
-    alpha: number,
-  ): void {
-    const angle = Math.atan2(uy, ux);
-    const spread = 0.45;
-
-    this.routesGraphics.lineStyle(1.5, color, alpha);
-    this.routesGraphics.lineBetween(
-      x,
-      y,
-      x - Math.cos(angle - spread) * size,
-      y - Math.sin(angle - spread) * size,
-    );
-    this.routesGraphics.lineBetween(
-      x,
-      y,
-      x - Math.cos(angle + spread) * size,
-      y - Math.sin(angle + spread) * size,
-    );
   }
 
   // ---------------------------------------------------------------------
@@ -1684,7 +1382,10 @@ export class StrategyScene extends Phaser.Scene {
 
     this.panelConnections.setText(
       district.neighbors
-        .map((neighborId) => this.shortCodeById(neighborId))
+        .map((neighborId) => {
+          const neighbor = this.districtsById.get(neighborId);
+          return neighbor ? this.shortName(neighbor) : neighborId;
+        })
         .join(' · ') || '—',
     );
 
@@ -1736,7 +1437,7 @@ export class StrategyScene extends Phaser.Scene {
     this.reinforcementPoints -= 1;
     district.garrison += 1;
     this.updatePointsDisplay();
-    this.lastAction = `refuerzo ${this.shortCode(district)}`;
+    this.lastAction = `refuerzo ${this.shortName(district)}`;
 
     const view = this.districtViews.find(
       (entry) => entry.district.id === district.id,
@@ -1862,22 +1563,22 @@ export class StrategyScene extends Phaser.Scene {
     const net = reward - deploymentCost;
     const summary =
       outcome === 'capture'
-        ? `CAPTURA · ${this.shortCode(district)} | Poder ${attackPower} vs ${defensePower} | Bajas ${playerLosses} | Coste -${deploymentCost}¢ +${reward}¢ (neto ${net >= 0 ? '+' : ''}${net}¢)`
+        ? `CAPTURA · ${this.shortName(district)} | Poder ${attackPower} vs ${defensePower} | Bajas ${playerLosses} | Coste -${deploymentCost}¢ +${reward}¢ (neto ${net >= 0 ? '+' : ''}${net}¢)`
         : outcome === 'partial'
-          ? `AVANCE · ${this.shortCode(district)} | Poder ${attackPower} vs ${defensePower} | Enemigo -${enemyLoss} tropas, fortaleza reducida | Bajas ${playerLosses} | Coste -${deploymentCost}¢ +${reward}¢ (neto ${net >= 0 ? '+' : ''}${net}¢)`
-          : `FRACASO · ${this.shortCode(district)} | Poder ${attackPower} vs ${defensePower} | Enemigo -1 tropa | Bajas ${playerLosses} | Coste -${deploymentCost}¢ Botín +${reward}¢ (neto ${net >= 0 ? '+' : ''}${net}¢)`;
+          ? `AVANCE · ${this.shortName(district)} | Poder ${attackPower} vs ${defensePower} | Enemigo -${enemyLoss} tropas, fortaleza reducida | Bajas ${playerLosses} | Coste -${deploymentCost}¢ +${reward}¢ (neto ${net >= 0 ? '+' : ''}${net}¢)`
+          : `FRACASO · ${this.shortName(district)} | Poder ${attackPower} vs ${defensePower} | Enemigo -1 tropa | Bajas ${playerLosses} | Coste -${deploymentCost}¢ Botín +${reward}¢ (neto ${net >= 0 ? '+' : ''}${net}¢)`;
     this.panelHint.setText(summary).setColor(
       outcome === 'capture' ? '#34d399' : outcome === 'partial' ? '#fbbf24' : '#f87171',
     );
     this.showBanner(
       outcome === 'capture'
-        ? `DISTRITO CAPTURADO · ${this.shortCode(district)}`
+        ? `DISTRITO CAPTURADO · ${this.shortName(district)}`
         : outcome === 'partial'
-          ? `AVANCE ESTRATÉGICO · ${this.shortCode(district)}`
-          : `INCURSIÓN FALLIDA · ${this.shortCode(district)}`,
+          ? `AVANCE ESTRATÉGICO · ${this.shortName(district)}`
+          : `INCURSIÓN FALLIDA · ${this.shortName(district)}`,
       outcome === 'capture' ? '#34d399' : outcome === 'partial' ? '#fbbf24' : '#f87171',
     );
-    this.lastAction = `incursión estratégica ${this.shortCode(district)} ${outcome}`;
+    this.lastAction = `incursión estratégica ${this.shortName(district)} ${outcome}`;
   }
 
   /** Incursión jugable en tiempo real: único acceso a StreetActionScene. */
@@ -1898,7 +1599,7 @@ export class StrategyScene extends Phaser.Scene {
     }
 
     this.panelHint
-      .setText(`Desplegando escuadrón en ${this.shortCode(district)}...`)
+      .setText(`Desplegando escuadrón en ${this.shortName(district)}...`)
       .setColor('#22d3ee');
 
     const payload: IncursionData = {
@@ -1972,7 +1673,7 @@ export class StrategyScene extends Phaser.Scene {
       this.refreshDistrictVisuals(district);
       this.selectDistrict(district.id);
       this.showBanner(
-        `DISTRITO CONQUISTADO · ${this.shortCode(district)}`,
+        `DISTRITO CONQUISTADO · ${this.shortName(district)}`,
         '#34d399',
       );
     } else {
@@ -1983,12 +1684,12 @@ export class StrategyScene extends Phaser.Scene {
         this.selectDistrict(district.id);
       }
       this.showBanner(
-        `INCURSIÓN FALLIDA · ${this.shortCode(district)}`,
+        `INCURSIÓN FALLIDA · ${this.shortName(district)}`,
         '#f87171',
       );
     }
 
-    this.lastAction = `incursión ${this.shortCode(district)} ${
+    this.lastAction = `incursión ${this.shortName(district)} ${
       result.conquered ? 'victoriosa' : 'fallida'
     }`;
 
@@ -2071,17 +1772,14 @@ export class StrategyScene extends Phaser.Scene {
     view.troops
       .setText(this.formatGarrison(district.garrison))
       .setShadow(0, 0, toCss(color), 8, true, true);
-    view.code.setText(this.shortCode(district)).setColor(toCss(color));
 
     this.paintTerritory(view);
-    this.paintEmblem(view);
     this.updatePointsDisplay();
 
     if (this.selectedId === district.id) {
       this.drawSelectionOutline(view, color);
     }
 
-    this.drawRoutes(this.selectedId ?? undefined);
   }
 
   private showBanner(message: string, color: string): void {
@@ -2457,15 +2155,6 @@ export class StrategyScene extends Phaser.Scene {
     const idMatch = /^d(\d+)_/i.exec(district.id);
     const parsed = Number.parseInt(sectorMatch?.[1] ?? idMatch?.[1] ?? '1', 10);
     return Number.isFinite(parsed) ? parsed : 1;
-  }
-
-  private shortCode(district: District): string {
-    return `S${String(this.getSectorNumber(district)).padStart(2, '0')}`;
-  }
-
-  private shortCodeById(id: string): string {
-    const district = this.districtsById.get(id);
-    return district ? this.shortCode(district) : id.slice(0, 3).toUpperCase();
   }
 
   private shortName(district: District): string {
