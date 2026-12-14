@@ -72,7 +72,8 @@
       "neighbors": [
         "d01_slums",
         "d03_port",
-        "d05_core"
+        "d05_core",
+        "d10_solar_refinery"
       ],
       "coordinates": {
         "x": -4,
@@ -96,7 +97,9 @@
       "bonusValue": 0.2,
       "neighbors": [
         "d02_industrial",
-        "d06_cyberhub"
+        "d06_cyberhub",
+        "d09_orbital_port",
+        "d10_solar_refinery"
       ],
       "coordinates": {
         "x": 8,
@@ -121,7 +124,8 @@
       "neighbors": [
         "d01_slums",
         "d05_core",
-        "d07_financial"
+        "d07_financial",
+        "d08_pneumatic_clinic"
       ],
       "coordinates": {
         "x": -10,
@@ -147,7 +151,8 @@
         "d02_industrial",
         "d04_market",
         "d06_cyberhub",
-        "d07_financial"
+        "d07_financial",
+        "d10_solar_refinery"
       ],
       "coordinates": {
         "x": 0,
@@ -172,7 +177,9 @@
       "neighbors": [
         "d03_port",
         "d05_core",
-        "d07_financial"
+        "d07_financial",
+        "d09_orbital_port",
+        "d11_sunken_gardens"
       ],
       "coordinates": {
         "x": 10,
@@ -197,7 +204,9 @@
       "neighbors": [
         "d04_market",
         "d05_core",
-        "d06_cyberhub"
+        "d06_cyberhub",
+        "d08_pneumatic_clinic",
+        "d11_sunken_gardens"
       ],
       "coordinates": {
         "x": 0,
@@ -207,6 +216,103 @@
         "name": "Comandante Kaelen",
         "archetype": "medic",
         "hp": 550,
+        "weaponId": "wpn_pulse_carbine"
+      }
+    },
+    {
+      "id": "d08_pneumatic_clinic",
+      "name": "Sector 08: Clínica Neumática",
+      "owner": "corp_aegis",
+      "garrison": 5,
+      "fortificationLevel": 1,
+      "income": 1350,
+      "bonusType": "reparacion",
+      "bonusValue": 0.2,
+      "neighbors": [
+        "d04_market",
+        "d07_financial"
+      ],
+      "coordinates": {
+        "x": -12,
+        "z": -12
+      },
+      "commander": {
+        "name": "Dra. Mina Voss",
+        "archetype": "medic",
+        "hp": 480,
+        "weaponId": "wpn_pulse_carbine"
+      }
+    },
+    {
+      "id": "d09_orbital_port",
+      "name": "Sector 09: Puerto Orbital",
+      "owner": "iron_drifters",
+      "garrison": 9,
+      "fortificationLevel": 3,
+      "income": 2100,
+      "bonusType": "vehiculos",
+      "bonusValue": 0.3,
+      "neighbors": [
+        "d03_port",
+        "d06_cyberhub"
+      ],
+      "coordinates": {
+        "x": 12,
+        "z": 14
+      },
+      "commander": {
+        "name": "Comandante Rook",
+        "archetype": "tank",
+        "hp": 720,
+        "weaponId": "wpn_railgun"
+      }
+    },
+    {
+      "id": "d10_solar_refinery",
+      "name": "Sector 10: Refinería Solar",
+      "owner": "iron_drifters",
+      "garrison": 8,
+      "fortificationLevel": 2,
+      "income": 1750,
+      "bonusType": "tecnologia",
+      "bonusValue": 0.2,
+      "neighbors": [
+        "d02_industrial",
+        "d03_port",
+        "d05_core"
+      ],
+      "coordinates": {
+        "x": 4,
+        "z": 14
+      },
+      "commander": {
+        "name": "Sable Forja",
+        "archetype": "tank",
+        "hp": 640,
+        "weaponId": "wpn_rotary_cannon"
+      }
+    },
+    {
+      "id": "d11_sunken_gardens",
+      "name": "Sector 11: Jardines Sumergidos",
+      "owner": "corp_aegis",
+      "garrison": 6,
+      "fortificationLevel": 1,
+      "income": 1450,
+      "bonusType": "reclutamiento",
+      "bonusValue": 0.2,
+      "neighbors": [
+        "d06_cyberhub",
+        "d07_financial"
+      ],
+      "coordinates": {
+        "x": 12,
+        "z": -12
+      },
+      "commander": {
+        "name": "Iris Marea",
+        "archetype": "medic",
+        "hp": 500,
         "weaponId": "wpn_pulse_carbine"
       }
     }

@@ -691,6 +691,10 @@ export const DISTRICT_BUILDING_CATEGORIES: Readonly<
   d05_core: ['tower', 'diner'],
   d06_cyberhub: ['tower', 'diner'],
   d07_financial: ['tower', 'diner'],
+  d08_pneumatic_clinic: ['tower', 'diner'],
+  d09_orbital_port: ['bunker', 'tower', 'urban_ruins'],
+  d10_solar_refinery: ['bunker', 'tower', 'urban_ruins'],
+  d11_sunken_gardens: ['ramen', 'diner', 'urban_ruins'],
 };
 
 /** Nivel de caos visual por distrito real. */
@@ -704,6 +708,10 @@ export const DISTRICT_BUILDING_CHAOS: Readonly<
   d05_core: 'stable',
   d06_cyberhub: 'stable',
   d07_financial: 'stable',
+  d08_pneumatic_clinic: 'stable',
+  d09_orbital_port: 'chaotic',
+  d10_solar_refinery: 'chaotic',
+  d11_sunken_gardens: 'chaotic',
 };
 
 /** Normaliza un id/nombre para comparar palabras clave sin acentos. */
