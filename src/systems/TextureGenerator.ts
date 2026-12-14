@@ -96,44 +96,57 @@ export interface SpriteRegion {
 }
 
 /**
- * Regiones de `enemy_grid.png` (2688x1512): las cuatro filas de personajes
- * se extraen como ciclos individuales. La primera fila de cada tipo es su
- * ciclo de caminata y la segunda, su ciclo de disparo:
- * - `enemy_grunt_walk0-7` / `enemy_grunt_fire0-7`
- * - `enemy_heavy_walk0-5` / `enemy_heavy_fire0-5`
+ * Regiones de `enemy_grid.png` (2688x1512): cuatro filas de 10 cuadros.
+ * Cada tipo tiene su ciclo de caminata y su ciclo de disparo:
+ * - `enemy_grunt_walk0-9` / `enemy_grunt_fire0-9`
+ * - `enemy_heavy_walk0-9` / `enemy_heavy_fire0-9`
+ * En las filas de disparo algunos cuadros se tocan por las armas y se
+ * separan en los puntos medios entre centros consecutivos.
  * Las claves base `enemy_grunt` y `enemy_heavy` apuntan a walk0.
  */
 export const ENEMY_GRID_REGIONS: Readonly<Record<string, SpriteRegion>> = {
-  ['enemy_grunt_walk0']: { x: 87, y: 165, width: 218, height: 270 },
-  ['enemy_grunt_walk1']: { x: 383, y: 165, width: 287, height: 270 },
-  ['enemy_grunt_walk2']: { x: 681, y: 161, width: 190, height: 274 },
-  ['enemy_grunt_walk3']: { x: 958, y: 165, width: 210, height: 269 },
-  ['enemy_grunt_walk4']: { x: 1406, y: 165, width: 212, height: 270 },
-  ['enemy_grunt_walk5']: { x: 1698, y: 165, width: 289, height: 270 },
-  ['enemy_grunt_walk6']: { x: 1994, y: 161, width: 189, height: 274 },
-  ['enemy_grunt_walk7']: { x: 2258, y: 165, width: 167, height: 269 },
-  ['enemy_grunt_fire0']: { x: 87, y: 469, width: 287, height: 270 },
-  ['enemy_grunt_fire1']: { x: 386, y: 517, width: 211, height: 221 },
-  ['enemy_grunt_fire2']: { x: 679, y: 466, width: 191, height: 273 },
-  ['enemy_grunt_fire3']: { x: 968, y: 467, width: 145, height: 271 },
-  ['enemy_grunt_fire4']: { x: 1407, y: 467, width: 224, height: 272 },
-  ['enemy_grunt_fire5']: { x: 1698, y: 474, width: 237, height: 265 },
-  ['enemy_grunt_fire6']: { x: 1985, y: 470, width: 231, height: 269 },
-  ['enemy_grunt_fire7']: { x: 2274, y: 474, width: 144, height: 264 },
-  ['enemy_heavy_walk0']: { x: 80, y: 849, width: 252, height: 321 },
-  ['enemy_heavy_walk1']: { x: 381, y: 899, width: 287, height: 271 },
-  ['enemy_heavy_walk2']: { x: 677, y: 899, width: 233, height: 271 },
-  ['enemy_heavy_walk3']: { x: 961, y: 899, width: 316, height: 271 },
-  ['enemy_heavy_walk4']: { x: 1389, y: 867, width: 428, height: 314 },
-  ['enemy_heavy_walk5']: { x: 1874, y: 863, width: 435, height: 309 },
-  ['enemy_heavy_fire0']: { x: 93, y: 1196, width: 224, height: 277 },
-  ['enemy_heavy_fire1']: { x: 381, y: 1202, width: 231, height: 271 },
-  ['enemy_heavy_fire2']: { x: 676, y: 1250, width: 224, height: 223 },
-  ['enemy_heavy_fire3']: { x: 969, y: 1204, width: 146, height: 269 },
-  ['enemy_heavy_fire4']: { x: 1392, y: 1213, width: 407, height: 266 },
-  ['enemy_heavy_fire5']: { x: 1893, y: 1200, width: 426, height: 267 },
-  [ENEMY_TEXTURES[0]]: { x: 87, y: 165, width: 218, height: 270 },
-  [ENEMY_TEXTURES[1]]: { x: 80, y: 849, width: 252, height: 321 },
+  ['enemy_grunt_walk0']: { x: 83, y: 149, width: 201, height: 266 },
+  ['enemy_grunt_walk1']: { x: 351, y: 144, width: 201, height: 271 },
+  ['enemy_grunt_walk2']: { x: 613, y: 144, width: 189, height: 271 },
+  ['enemy_grunt_walk3']: { x: 862, y: 148, width: 203, height: 267 },
+  ['enemy_grunt_walk4']: { x: 1116, y: 149, width: 201, height: 266 },
+  ['enemy_grunt_walk5']: { x: 1384, y: 148, width: 198, height: 267 },
+  ['enemy_grunt_walk6']: { x: 1648, y: 144, width: 200, height: 271 },
+  ['enemy_grunt_walk7']: { x: 1910, y: 144, width: 188, height: 271 },
+  ['enemy_grunt_walk8']: { x: 2158, y: 148, width: 165, height: 267 },
+  ['enemy_grunt_walk9']: { x: 2417, y: 149, width: 165, height: 266 },
+  ['enemy_heavy_walk0']: { x: 86, y: 874, width: 229, height: 268 },
+  ['enemy_heavy_walk1']: { x: 350, y: 874, width: 233, height: 267 },
+  ['enemy_heavy_walk2']: { x: 612, y: 874, width: 226, height: 267 },
+  ['enemy_heavy_walk3']: { x: 862, y: 874, width: 232, height: 267 },
+  ['enemy_heavy_walk4']: { x: 1118, y: 873, width: 232, height: 269 },
+  ['enemy_heavy_walk5']: { x: 1384, y: 874, width: 232, height: 268 },
+  ['enemy_heavy_walk6']: { x: 1646, y: 877, width: 234, height: 264 },
+  ['enemy_heavy_walk7']: { x: 1909, y: 875, width: 228, height: 266 },
+  ['enemy_heavy_walk8']: { x: 2159, y: 873, width: 233, height: 269 },
+  ['enemy_heavy_walk9']: { x: 2417, y: 873, width: 231, height: 269 },
+  ['enemy_grunt_fire0']: { x: 87, y: 476, width: 217, height: 268 },
+  ['enemy_grunt_fire1']: { x: 347, y: 476, width: 232, height: 268 },
+  ['enemy_grunt_fire2']: { x: 579, y: 476, width: 256, height: 268 },
+  ['enemy_grunt_fire3']: { x: 835, y: 476, width: 282, height: 268 },
+  ['enemy_grunt_fire4']: { x: 1121, y: 476, width: 245, height: 268 },
+  ['enemy_grunt_fire5']: { x: 1366, y: 476, width: 236, height: 268 },
+  ['enemy_grunt_fire6']: { x: 1648, y: 476, width: 218, height: 268 },
+  ['enemy_grunt_fire7']: { x: 1904, y: 476, width: 232, height: 268 },
+  ['enemy_grunt_fire8']: { x: 2159, y: 471, width: 237, height: 273 },
+  ['enemy_grunt_fire9']: { x: 2418, y: 476, width: 215, height: 268 },
+  ['enemy_heavy_fire0']: { x: 92, y: 1204, width: 222, height: 269 },
+  ['enemy_heavy_fire1']: { x: 348, y: 1204, width: 247, height: 269 },
+  ['enemy_heavy_fire2']: { x: 595, y: 1204, width: 244, height: 269 },
+  ['enemy_heavy_fire3']: { x: 866, y: 1204, width: 240, height: 269 },
+  ['enemy_heavy_fire4']: { x: 1106, y: 1204, width: 247, height: 269 },
+  ['enemy_heavy_fire5']: { x: 1388, y: 1204, width: 227, height: 269 },
+  ['enemy_heavy_fire6']: { x: 1649, y: 1207, width: 228, height: 266 },
+  ['enemy_heavy_fire7']: { x: 1908, y: 1205, width: 240, height: 268 },
+  ['enemy_heavy_fire8']: { x: 2166, y: 1207, width: 237, height: 266 },
+  ['enemy_heavy_fire9']: { x: 2438, y: 1208, width: 144, height: 265 },
+  [ENEMY_TEXTURES[0]]: { x: 83, y: 149, width: 201, height: 266 },
+  [ENEMY_TEXTURES[1]]: { x: 86, y: 874, width: 229, height: 268 },
 };
 
 /** Tipo de enemigo usado por las claves de animación. */
@@ -1521,7 +1534,7 @@ export class TextureGenerator {
       if (scene.anims.exists(animationKey)) {
         continue;
       }
-      const frameCount = cycle.kind === 'grunt' ? 8 : 6;
+      const frameCount = 10;
       const frames = Array.from({ length: frameCount }, (_, frame) =>
         enemyFrameKey(cycle.kind, cycle.mode, frame),
       ).filter((key) => scene.textures.exists(key));
