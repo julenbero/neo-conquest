@@ -1,9 +1,12 @@
 import Phaser from 'phaser';
+import districtsData from '../data/districts.json';
 import {
   CAMPAIGN_SAVE_KEY,
   SQUAD_SNAPSHOT_KEY,
   type CampaignSave,
+  type StrategyMapData,
 } from '../types/strategy';
+import { fetchWorldState } from '../services/awsService';
 import { soundEffects } from '../systems/SoundEffectSystem';
 
 const DESIGN_WIDTH = 1280;
@@ -106,6 +109,10 @@ export class MainMenuScene extends Phaser.Scene {
   private hudTopLeftText: Phaser.GameObjects.Text | null = null;
   private hudTopRightText: Phaser.GameObjects.Text | null = null;
   private hudBottomRightText: Phaser.GameObjects.Text | null = null;
+  private awsStatusGraphics: Phaser.GameObjects.Graphics | null = null;
+  private awsStatusDot: Phaser.GameObjects.Arc | null = null;
+  private awsStatusText: Phaser.GameObjects.Text | null = null;
+  private awsOnline: boolean | null = null;
   private lastViewportKey = '';
   private menuBackground: Phaser.GameObjects.Image | null = null;
   private backgroundOverlay: Phaser.GameObjects.Graphics | null = null;
@@ -179,6 +186,10 @@ export class MainMenuScene extends Phaser.Scene {
     this.hudTopLeftText = null;
     this.hudTopRightText = null;
     this.hudBottomRightText = null;
+    this.awsStatusGraphics = null;
+    this.awsStatusDot = null;
+    this.awsStatusText = null;
+    this.awsOnline = null;
     this.lastViewportKey = '';
     this.menuBackground = null;
     this.backgroundOverlay = null;
@@ -217,6 +228,20 @@ export class MainMenuScene extends Phaser.Scene {
       .setOrigin(1, 1)
       .setDepth(46)
       .setAlpha(0.72);
+    this.awsStatusGraphics = this.add.graphics().setDepth(46);
+    this.awsStatusDot = this.add
+      .circle(34, 77, 3, 0xfbbf24, 1)
+      .setDepth(47);
+    this.awsStatusText = this.add
+      .text(46, 77, 'CONECTANDO…', {
+        fontFamily: FONT_FAMILY,
+        fontSize: '10px',
+        letterSpacing: 1,
+        color: '#fbbf24',
+        fontStyle: 'bold',
+      })
+      .setOrigin(0, 0.5)
+      .setDepth(47);
     this.drawViewportFrame();
 
     this.mainContainer = this.add.container(0, 0).setDepth(10);
@@ -228,6 +253,7 @@ export class MainMenuScene extends Phaser.Scene {
     this.createControlsPanel();
     this.registerMenuKeys();
     this.showView('main');
+    void this.syncAwsStatus();
   }
 
   update(time: number): void {
@@ -353,6 +379,38 @@ export class MainMenuScene extends Phaser.Scene {
     this.hudTopRightText?.setPosition(view.x + view.width - 24, view.y + 22);
     this.hudBottomRightText?.setPosition(view.x + view.width - 24, view.y + view.height - 20);
     this.audioButton?.container.setPosition(view.x + 86, view.y + view.height - 38);
+
+    if (this.awsStatusGraphics) {
+      const statusColor = this.awsOnline ? 0x22c55e : 0xfbbf24;
+      this.awsStatusGraphics.clear();
+      this.awsStatusGraphics.fillStyle(statusColor, 0.12);
+      this.awsStatusGraphics.fillRect(view.x + 18, view.y + 66, 172, 22);
+      this.awsStatusGraphics.lineStyle(1, statusColor, 0.75);
+      this.awsStatusGraphics.strokeRect(view.x + 18, view.y + 66, 172, 22);
+    }
+    this.awsStatusDot?.setPosition(view.x + 34, view.y + 77);
+    this.awsStatusText?.setPosition(view.x + 46, view.y + 77);
+  }
+
+  /** Consulta el servicio estratégico para mostrar su conexión en el menú. */
+  private async syncAwsStatus(): Promise<void> {
+    try {
+      const districts = (districtsData as unknown as StrategyMapData).districts;
+      const result = await fetchWorldState(districts);
+      this.setAwsStatus(result.source === 'AWS');
+    } catch {
+      this.setAwsStatus(false);
+    }
+  }
+
+  private setAwsStatus(online: boolean): void {
+    this.awsOnline = online;
+    const color = online ? 0x22c55e : 0xfbbf24;
+    this.awsStatusDot?.setFillStyle(color, 1);
+    this.awsStatusText
+      ?.setText(online ? 'AWS ONLINE' : 'LOCAL FALLBACK')
+      .setColor(online ? '#4ade80' : '#fbbf24');
+    this.drawViewportFrame();
   }
 
   /** Fondo ilustrado a pantalla completa con overlay de legibilidad. */

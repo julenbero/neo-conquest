@@ -53,6 +53,7 @@ const INCURSION_THREAT_COST = 10;
 /** Umbral de bancarrota: por debajo del coste base no se financia nada. */
 const MIN_OPERATION_COST = INCURSION_BASE_COST;
 
+const AUDIO_MUTED_KEY = 'ndc-audio-muted';
 const CREDITS_REGISTRY_KEY = 'ndc-campaign-credits';
 const LOOT_REGISTRY_KEY = 'ndc-pickup-credits';
 const LOOT_TRANSFERRED_REGISTRY_KEY = 'ndc-loot-transferred';
@@ -356,6 +357,8 @@ export class StrategyScene extends Phaser.Scene {
   private initialDistricts: District[] = [];
   private intelText!: Phaser.GameObjects.Text;
   private turnButton!: ActionButton;
+  private audioButton: ActionButton | null = null;
+  private audioMuted = false;
   private factionTurnPending = false;
   private lastAction = 'inicio de campaña';
   private pendingNewCampaign = false;
@@ -683,8 +686,22 @@ export class StrategyScene extends Phaser.Scene {
     this.pointsText = this.createHeaderStat(676, 26, 'PUNTOS', '#fbbf24');
     this.troopsText = this.createHeaderStat(788, 26, 'TROPAS', '#7dd3fc');
 
+    this.audioMuted = this.loadAudioMuted();
+    soundEffects.setMuted(this.audioMuted);
+    this.audioButton = this.createButton(
+      1158,
+      29,
+      164,
+      24,
+      this.audioMuted ? 'SFX OFF' : 'SFX ON',
+      0x22d3ee,
+      false,
+      () => this.toggleAudio(),
+      '10px',
+    );
+
     this.add
-      .text(1240, 46, `${this.mapData.districts.length} SECTORES · ALERTA MÁX ${this.mapData.meta.maxHeatLevel}`, {
+      .text(1240, 60, `${this.mapData.districts.length} SECTORES · ALERTA MÁX ${this.mapData.meta.maxHeatLevel}`, {
         fontFamily: FONT_FAMILY,
         fontSize: '8px',
         letterSpacing: 1,
@@ -717,6 +734,34 @@ export class StrategyScene extends Phaser.Scene {
         color: valueColor,
       })
       .setDepth(11);
+  }
+
+  private loadAudioMuted(): boolean {
+    try {
+      const stored = window.localStorage.getItem(AUDIO_MUTED_KEY);
+      if (stored !== null) {
+        return stored === '1';
+      }
+    } catch {
+      // Se usa el registro de Phaser como respaldo.
+    }
+    return this.registry.get(AUDIO_MUTED_KEY) === true;
+  }
+
+  private toggleAudio(): void {
+    this.audioMuted = !this.audioMuted;
+    this.sound.setMute(this.audioMuted);
+    soundEffects.setMuted(this.audioMuted);
+    this.registry.set(AUDIO_MUTED_KEY, this.audioMuted);
+    try {
+      window.localStorage.setItem(AUDIO_MUTED_KEY, this.audioMuted ? '1' : '0');
+    } catch {
+      // El registro conserva la preferencia durante la sesión.
+    }
+    this.audioButton?.label.setText(this.audioMuted ? 'SFX OFF' : 'SFX ON');
+    if (!this.audioMuted) {
+      soundEffects.play('uiClick');
+    }
   }
 
   // ---------------------------------------------------------------------
