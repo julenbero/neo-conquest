@@ -454,6 +454,15 @@ export class PlayerController extends Phaser.Physics.Arcade.Sprite {
     return now < this.sprintUntil;
   }
 
+  /** Restaura vida al runner activo sin superar su máximo. */
+  healActive(amount: number): void {
+    if (this.isActiveDown || !Number.isFinite(amount) || amount <= 0) {
+      return;
+    }
+    const state = this.runnerStates[this.activeRunnerIndex]!;
+    state.hp = Math.min(this.activeProfile.maxHp, state.hp + amount);
+  }
+
   /** Cura HP y escudo a todos los miembros del escuadrón. */
   healSquad(hpAmount: number, shieldAmount: number): void {
     for (let index = 0; index < this.runnerStates.length; index += 1) {

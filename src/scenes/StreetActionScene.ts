@@ -291,6 +291,11 @@ export class StreetActionScene extends Phaser.Scene {
       'assets/images/action_props_grid.png',
       { frameWidth: 448, frameHeight: 378 },
     );
+    this.load.spritesheet(
+      'district_pickups',
+      'assets/images/district_pickups_grid.png',
+      { frameWidth: 448, frameHeight: 756 },
+    );
   }
 
   create(): void {

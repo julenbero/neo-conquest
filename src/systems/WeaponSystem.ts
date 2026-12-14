@@ -358,6 +358,13 @@ export class WeaponSystem {
     }
   }
 
+  /** Rellena al instante el cargador del arma equipada. */
+  refillCurrentWeapon(): void {
+    this.weaponState.ammo = this.weaponConfig.magazineSize;
+    this.weaponState.isReloading = false;
+    this.weaponState.reloadEndsAt = 0;
+  }
+
   /** Permite silenciar los disparos mientras el jugador conduce. */
   setFiringEnabled(enabled: boolean): void {
     this.firingEnabled = enabled;

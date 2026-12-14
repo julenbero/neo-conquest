@@ -1023,6 +1023,25 @@ export const PICKUP_TEXTURE_KEYS = {
   money: 'pickup-money',
 } as const;
 
+/** Claves individuales extraídas de `district_pickups_grid.png` (frames 0-11). */
+export const DISTRICT_PICKUP_TEXTURE_KEYS: readonly string[] = Array.from(
+  { length: 12 },
+  (_, index) => `district_pickup_${index}`,
+);
+
+export const DISTRICT_PICKUP_REGIONS: Readonly<Record<string, SpriteRegion>> =
+  Object.fromEntries(
+    DISTRICT_PICKUP_TEXTURE_KEYS.map((key, index) => [
+      key,
+      {
+        x: (index % 6) * 448,
+        y: Math.floor(index / 6) * 756,
+        width: 448,
+        height: 756,
+      },
+    ]),
+  );
+
 const CHARACTER_SIZE = 48;
 const VEHICLE_WIDTH = 76;
 const VEHICLE_HEIGHT = 44;
@@ -1120,6 +1139,11 @@ export class TextureGenerator {
       scene,
       RUNNER_GRID_KEY,
       RUNNER_GRID_REGIONS,
+    );
+    TextureGenerator.extractSpriteGrid(
+      scene,
+      'district_pickups',
+      DISTRICT_PICKUP_REGIONS,
     );
     TextureGenerator.extractSpriteGrid(
       scene,

@@ -2,28 +2,46 @@ import Phaser from 'phaser';
 import type { PlayerController } from './PlayerController';
 import type { WeaponSystem } from './WeaponSystem';
 import type { VehicleSystem } from './VehicleSystem';
-import { PICKUP_TEXTURE_KEYS } from './TextureGenerator';
+import { DISTRICT_PICKUP_TEXTURE_KEYS } from './TextureGenerator';
 import { soundEffects } from './SoundEffectSystem';
 
-export type PickupType = 'shield' | 'weapon' | 'vehicle' | 'money';
+export type PickupType =
+  | 'shield'
+  | 'heal'
+  | 'weapon'
+  | 'vehicle'
+  | 'money'
+  | 'ammo'
+  | 'energy';
 
-const PICKUP_PLAN: readonly PickupType[] = [
-  'shield',
-  'money',
-  'weapon',
-  'shield',
-  'vehicle',
-  'money',
-  'shield',
-  'weapon',
-  'money',
-  'vehicle',
-  'shield',
-  'money',
-  'weapon',
+interface PickupDefinition {
+  frame: number;
+  type: PickupType;
+  moneyAmount: number;
+  shieldAmount: number;
+  healAmount: number;
+}
+
+/** Frames de `district_pickups_grid.png`: 0-5 dinero, 6-11 utilidad. */
+const PICKUP_DEFINITIONS: readonly PickupDefinition[] = [
+  { frame: 0, type: 'money', moneyAmount: 100, shieldAmount: 0, healAmount: 0 },
+  { frame: 1, type: 'money', moneyAmount: 250, shieldAmount: 0, healAmount: 0 },
+  { frame: 2, type: 'money', moneyAmount: 500, shieldAmount: 0, healAmount: 0 },
+  { frame: 3, type: 'money', moneyAmount: 850, shieldAmount: 0, healAmount: 0 },
+  { frame: 4, type: 'money', moneyAmount: 1200, shieldAmount: 0, healAmount: 0 },
+  { frame: 5, type: 'money', moneyAmount: 1800, shieldAmount: 0, healAmount: 0 },
+  { frame: 6, type: 'shield', moneyAmount: 0, shieldAmount: 50, healAmount: 0 },
+  { frame: 7, type: 'heal', moneyAmount: 0, shieldAmount: 0, healAmount: 35 },
+  { frame: 8, type: 'vehicle', moneyAmount: 0, shieldAmount: 0, healAmount: 0 },
+  { frame: 9, type: 'weapon', moneyAmount: 0, shieldAmount: 0, healAmount: 0 },
+  { frame: 10, type: 'ammo', moneyAmount: 0, shieldAmount: 15, healAmount: 0 },
+  { frame: 11, type: 'energy', moneyAmount: 0, shieldAmount: 35, healAmount: 12 },
 ];
 
-const MONEY_AMOUNTS = [100, 150, 250] as const;
+const MONEY_DEFINITIONS = PICKUP_DEFINITIONS.slice(0, 6);
+
+/** Secuencia inicial de frames repartidos por el distrito. */
+const PICKUP_PLAN: readonly number[] = [6, 1, 9, 0, 8, 7, 2, 10, 4, 11, 5, 9, 3];
 const CREDITS_REGISTRY_KEY = 'ndc-pickup-credits';
 
 const WEAPON_PICKUP_IDS = [
@@ -36,14 +54,25 @@ const WEAPON_PICKUP_IDS = [
 ] as const;
 
 const RESPAWN_MS = 35000;
-const SHIELD_REWARD = 50;
-const FALLBACK_HEAL = 12;
 
 const PICKUP_COLORS: Record<PickupType, string> = {
   shield: '#7dd3fc',
+  heal: '#4ade80',
   weapon: '#fbbf24',
   vehicle: '#facc15',
   money: '#4ade80',
+  ammo: '#fb923c',
+  energy: '#c084fc',
+};
+
+const PICKUP_GLOW_COLORS: Record<PickupType, number> = {
+  shield: 0x22d3ee,
+  heal: 0x4ade80,
+  weapon: 0xf59e0b,
+  vehicle: 0xfacc15,
+  money: 0x4ade80,
+  ammo: 0xfb923c,
+  energy: 0xa855f7,
 };
 
 export interface PickupSystemOptions {
@@ -60,9 +89,12 @@ interface PickupEntity {
   sprite: Phaser.Types.Physics.Arcade.ImageWithStaticBody;
   glow: Phaser.GameObjects.Ellipse;
   type: PickupType;
+  frame: number;
   awaitingVehicleExit: boolean;
   weaponId: string | null;
   moneyAmount: number;
+  shieldAmount: number;
+  healAmount: number;
   active: boolean;
   respawnAt: number;
 }
@@ -108,16 +140,28 @@ export class PickupSystem {
     let message = '';
     if (pickup.type === 'shield') {
       const shieldBefore = this.player.shield;
-      this.player.restoreActiveShield(SHIELD_REWARD);
+      this.player.restoreActiveShield(pickup.shieldAmount);
       if (this.player.shield > shieldBefore) {
-        message = `+${SHIELD_REWARD} ESCUDO`;
+        message = `+${pickup.shieldAmount} ESCUDO`;
       } else {
-        this.player.healSquad(FALLBACK_HEAL, 0);
-        message = `+${FALLBACK_HEAL} SALUD`;
+        this.player.healActive(12);
+        message = '+12 SALUD';
       }
+    } else if (pickup.type === 'heal') {
+      this.player.healActive(pickup.healAmount);
+      message = `+${pickup.healAmount} SALUD`;
     } else if (pickup.type === 'weapon' && pickup.weaponId) {
       this.weaponSystem.equipWeapon(pickup.weaponId);
       message = this.weaponSystem.config.name.toUpperCase();
+    } else if (pickup.type === 'ammo') {
+      this.weaponSystem.refillCurrentWeapon();
+      this.player.restoreActiveShield(pickup.shieldAmount);
+      soundEffects.play('reload');
+      message = 'MUNICIÓN COMPLETA';
+    } else if (pickup.type === 'energy') {
+      this.player.restoreActiveShield(pickup.shieldAmount);
+      this.player.healActive(pickup.healAmount);
+      message = `+${pickup.shieldAmount} ESCUDO · +${pickup.healAmount} SALUD`;
     } else if (pickup.type === 'money') {
       this.collectedCredits += pickup.moneyAmount;
       this.scene.registry.set(CREDITS_REGISTRY_KEY, this.collectedCredits);
@@ -209,35 +253,37 @@ export class PickupSystem {
   }
 
   private spawnPickups(): void {
-    for (const type of PICKUP_PLAN) {
+    for (const frame of PICKUP_PLAN) {
+      const definition = PICKUP_DEFINITIONS[frame]!;
       const position = this.findPickupPosition();
-      const textureKey = PICKUP_TEXTURE_KEYS[type];
+      const extractedKey = DISTRICT_PICKUP_TEXTURE_KEYS[frame]!;
+      const useExtracted = this.scene.textures.exists(extractedKey);
       const sprite = this.scene.physics.add.staticImage(
         position.x,
         position.y,
-        textureKey,
+        useExtracted ? extractedKey : 'district_pickups',
+        useExtracted ? undefined : frame,
       );
       sprite.setOrigin(0.5, 0.8);
-      sprite.setScale(0.55);
+      sprite.setDisplaySize(54, 46);
       sprite.setDepth(position.y + 2);
 
       const glow = this.scene.add
         .ellipse(
           position.x,
           position.y + 3,
-          30,
-          10,
-          type === 'shield'
-            ? 0x22d3ee
-            : type === 'money'
-              ? 0x4ade80
-              : 0xf59e0b,
+          34,
+          12,
+          PICKUP_GLOW_COLORS[definition.type],
           0.22,
         )
+        .setBlendMode(Phaser.BlendModes.ADD)
         .setDepth(position.y - 1);
       this.scene.tweens.add({
         targets: glow,
-        alpha: { from: 0.12, to: 0.32 },
+        alpha: { from: 0.12, to: 0.34 },
+        scaleX: { from: 0.9, to: 1.18 },
+        scaleY: { from: 0.9, to: 1.18 },
         duration: Phaser.Math.Between(650, 950),
         yoyo: true,
         repeat: -1,
@@ -248,12 +294,12 @@ export class PickupSystem {
         sprite,
         glow,
         awaitingVehicleExit: false,
-        type,
-        weaponId: type === 'weapon' ? this.nextWeaponPickupId() : null,
-        moneyAmount:
-          type === 'money'
-            ? Phaser.Utils.Array.GetRandom([...MONEY_AMOUNTS])
-            : 0,
+        type: definition.type,
+        frame,
+        weaponId: definition.type === 'weapon' ? this.nextWeaponPickupId() : null,
+        moneyAmount: definition.moneyAmount,
+        shieldAmount: definition.shieldAmount,
+        healAmount: definition.healAmount,
         active: true,
         respawnAt: 0,
       };
@@ -343,8 +389,18 @@ export class PickupSystem {
       pickup.weaponId = this.nextWeaponPickupId();
     }
     if (pickup.type === 'money') {
-      pickup.moneyAmount = Phaser.Utils.Array.GetRandom([...MONEY_AMOUNTS]);
+      const definition = Phaser.Utils.Array.GetRandom([...MONEY_DEFINITIONS]);
+      pickup.frame = definition.frame;
+      pickup.moneyAmount = definition.moneyAmount;
     }
+    const extractedKey = DISTRICT_PICKUP_TEXTURE_KEYS[pickup.frame]!;
+    if (this.scene.textures.exists(extractedKey)) {
+      pickup.sprite.setTexture(extractedKey);
+    } else {
+      pickup.sprite.setTexture('district_pickups', pickup.frame);
+    }
+    pickup.sprite.setDisplaySize(54, 46);
+    pickup.glow.setFillStyle(PICKUP_GLOW_COLORS[pickup.type], 0.22);
     pickup.sprite.setPosition(position.x, position.y);
     pickup.sprite.refreshBody();
     pickup.sprite.setVisible(true);
