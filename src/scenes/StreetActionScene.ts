@@ -791,8 +791,10 @@ export class StreetActionScene extends Phaser.Scene {
     const target = driving ? this.vehicleSystem.sprite : this.player;
     const x = target.x;
     const groundY = target.y + 8;
-    const tubeTopY = groundY - (driving ? 190 : 165);
-    const tubeHalfWidth = driving ? 62 : 34;
+    // Tubo ceñido al tamaño del personaje/vehículo, no una columna alta.
+    const tubeHeight = driving ? 74 : 52;
+    const tubeTopY = groundY - tubeHeight;
+    const tubeHalfWidth = driving ? 58 : 24;
 
     // Materialización: aparece desde un núcleo pequeño hasta su escala real.
     if (!driving && this.activeRunnerBaseScaleX > 0) {
@@ -862,17 +864,17 @@ export class StreetActionScene extends Phaser.Scene {
     beam.lineStyle(2, 0x4ef2d8, 0.75 * intensity);
     beam.lineBetween(x - tubeHalfWidth, tubeTopY, x - tubeHalfWidth, groundY);
     beam.lineBetween(x + tubeHalfWidth, tubeTopY, x + tubeHalfWidth, groundY);
-    beam.strokeEllipse(x, tubeTopY, tubeHalfWidth * 2, 22);
+    beam.strokeEllipse(x, tubeTopY, tubeHalfWidth * 2, 14);
     beam.strokeEllipse(x, groundY, tubeHalfWidth * 2, 22);
     beam.lineStyle(1.5, 0xa8fff3, 0.45 * intensity);
-    beam.strokeEllipse(x, tubeTopY, tubeHalfWidth * 1.5, 15);
+    beam.strokeEllipse(x, tubeTopY, tubeHalfWidth * 1.5, 10);
 
     // Resplandor en el suelo bajo los pies.
     const ringPulse = 1 + Math.sin(time / 200) * 0.06;
     beam.fillStyle(0x4ef2d8, 0.3 * intensity);
-    beam.fillEllipse(x, groundY, tubeHalfWidth * 2.5 * ringPulse, 30 * ringPulse);
+    beam.fillEllipse(x, groundY, tubeHalfWidth * 2.2 * ringPulse, 18 * ringPulse);
     beam.lineStyle(2, 0x38f8e8, 0.75 * intensity);
-    beam.strokeEllipse(x, groundY, tubeHalfWidth * 2.5 * ringPulse, 30 * ringPulse);
+    beam.strokeEllipse(x, groundY, tubeHalfWidth * 2.2 * ringPulse, 18 * ringPulse);
   }
 
   /** Muestra en pantalla qué teclas de movimiento se están pulsando. */
