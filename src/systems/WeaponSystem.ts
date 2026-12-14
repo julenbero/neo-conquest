@@ -244,8 +244,8 @@ export class WeaponSystem {
   }
 
   /**
-   * Registra el impacto de las balas contra un grupo de objetivos (dummies o
-   * enemigos). Cada impacto consume la bala y notifica al objetivo alcanzado.
+   * Registra el impacto de las balas contra un grupo de objetivos enemigos.
+   * Cada impacto consume la bala y notifica al objetivo alcanzado.
    */
   registerTargetCollisions(
     targets: Phaser.Physics.Arcade.StaticGroup | Phaser.Physics.Arcade.Group,

@@ -142,22 +142,6 @@ const DEPTH_NOTICE_BACK = 30000;
 const DEPTH_NOTICE = 30001;
 const DEPTH_SCENE_LABEL = 30002;
 
-/** Dummies de prueba: objetivo estático con barra de vida. */
-const DUMMY_TEXTURE_KEY = 'dummy-target';
-const DUMMY_SIZE = 26;
-const DUMMY_HP = 140;
-const DUMMY_BAR_WIDTH = 34;
-const DUMMY_BAR_HEIGHT = 5;
-const DUMMY_BAR_DEPTH = 14000;
-
-/** Daño por atropello: requiere velocidad mínima y escala con la velocidad. */
-const VEHICLE_RAM_MIN_SPEED = 150;
-const VEHICLE_RAM_INSTANT_SPEED = 320;
-const VEHICLE_RAM_DAMAGE_PER_SPEED = 0.5;
-const VEHICLE_RAM_COOLDOWN_MS = 250;
-
-const DUMMY_HIT_FLASH_MS = 70;
-
 /** Habilidades activas del escuadrón. */
 const REX_SHIELD_DURATION_MS = 6000;
 const REX_SHIELD_RESTORE = 40;
@@ -170,184 +154,17 @@ const CHIP_HEAL_SHIELD_PER_TICK = 8;
 const CHIP_INITIAL_HEAL_HP = 20;
 const CHIP_INITIAL_HEAL_SHIELD = 25;
 /**
- * Objetivo estático de prueba. Muestra una barra de vida simple encima,
- * destella al recibir daño y se destruye al quedarse sin HP.
- */
-class DummyTarget extends Phaser.Physics.Arcade.Sprite {
-  readonly maxHp = DUMMY_HP;
-  hp = DUMMY_HP;
-
-  private readonly barBack: Phaser.GameObjects.Rectangle;
-  private readonly barFill: Phaser.GameObjects.Rectangle;
-  private lastRamAt = -Infinity;
-  private flashTimer?: Phaser.Time.TimerEvent;
-
-  static ensureTexture(scene: Phaser.Scene): void {
-    if (scene.textures.exists(DUMMY_TEXTURE_KEY)) {
-      return;
-    }
-
-    const graphics = scene.make.graphics({ x: 0, y: 0 }, false);
-
-    // Sombra.
-    graphics.fillStyle(0x000000, 0.35);
-    graphics.fillCircle(13, 14, 12);
-
-    // Cuerpo y borde del dummy.
-    graphics.fillStyle(0x2a0f1a, 1);
-    graphics.fillCircle(13, 13, 11);
-    graphics.lineStyle(2, 0xff2bd6, 0.95);
-    graphics.strokeCircle(13, 13, 11);
-
-    // Anillo interior.
-    graphics.lineStyle(1, 0xff6b6b, 0.65);
-    graphics.strokeCircle(13, 13, 6);
-
-    // Ojo central.
-    graphics.fillStyle(0xfca5a5, 1);
-    graphics.fillCircle(13, 13, 3);
-
-    graphics.generateTexture(DUMMY_TEXTURE_KEY, DUMMY_SIZE, DUMMY_SIZE);
-    graphics.destroy();
-  }
-
-  constructor(scene: Phaser.Scene, x: number, y: number) {
-    super(scene, x, y, DUMMY_TEXTURE_KEY);
-    scene.add.existing(this);
-
-    this.setDepth(y);
-
-    this.barBack = scene.add
-      .rectangle(x, y - 24, DUMMY_BAR_WIDTH, DUMMY_BAR_HEIGHT, 0x0b0f19, 0.92)
-      .setStrokeStyle(1, 0x64748b, 0.9)
-      .setDepth(DUMMY_BAR_DEPTH);
-
-    this.barFill = scene.add
-      .rectangle(
-        x - DUMMY_BAR_WIDTH / 2 + 1,
-        y - 24,
-        DUMMY_BAR_WIDTH - 2,
-        DUMMY_BAR_HEIGHT - 2,
-        0x22c55e,
-        1,
-      )
-      .setOrigin(0, 0.5)
-      .setDepth(DUMMY_BAR_DEPTH + 1);
-  }
-
-  /** Indica si el dummy sigue vivo (activo y con HP). */
-  get isAlive(): boolean {
-    return this.active && this.hp > 0;
-  }
-
-  /** Aplica daño, actualiza la barra y devuelve true si ha sido destruido. */
-  applyDamage(amount: number): boolean {
-    if (!this.active || !Number.isFinite(amount) || amount <= 0) {
-      return false;
-    }
-
-    this.hp = Math.max(0, this.hp - amount);
-
-    // Mientras siga vivo, su cuerpo debe permanecer habilitado.
-    if (this.hp > 0) {
-      const body = this.body as Phaser.Physics.Arcade.StaticBody | null;
-      if (body) {
-        body.enable = true;
-      }
-    }
-
-    const ratio = this.hp / this.maxHp;
-
-    this.barFill.setScale(ratio, 1);
-    this.barFill.setFillStyle(
-      ratio > 0.5 ? 0x22c55e : ratio > 0.25 ? 0xf59e0b : 0xef4444,
-    );
-
-    this.flash();
-
-    if (this.hp <= 0) {
-      this.destroyTarget();
-      return true;
-    }
-
-    return false;
-  }
-
-  /** El atropello solo puede aplicarse una vez por ventana de tiempo. */
-  canRam(now: number): boolean {
-    return this.active && now - this.lastRamAt >= VEHICLE_RAM_COOLDOWN_MS;
-  }
-
-  markRam(now: number): void {
-    this.lastRamAt = now;
-  }
-
-  /** Tinta el dummy de púrpura para representar el aturdimiento del EMP. */
-  applyStun(durationMs: number): void {
-    if (!this.active) {
-      return;
-    }
-
-    this.flashTimer?.remove(false);
-    this.setTintFill(0xa855f7);
-
-    this.flashTimer = this.scene.time.delayedCall(durationMs, () => {
-      if (this.active) {
-        this.clearTint();
-      }
-    });
-  }
-
-  private flash(): void {
-    this.flashTimer?.remove(false);
-    this.setTintFill(0xffffff);
-
-    this.flashTimer = this.scene.time.delayedCall(
-      DUMMY_HIT_FLASH_MS,
-      () => {
-        if (this.active) {
-          this.clearTint();
-        }
-      },
-    );
-  }
-
-  private destroyTarget(): void {
-    if (!this.active) {
-      return;
-    }
-
-    // Desactiva el cuerpo de inmediato para que no reciba más impactos.
-    const body = this.body as Phaser.Physics.Arcade.StaticBody | null;
-    if (body) {
-      body.enable = false;
-    }
-
-    this.setActive(false);
-    this.setVisible(false);
-    this.barBack.destroy();
-    this.barFill.destroy();
-
-    // El sprite se elimina al final del frame para no romper la iteración
-    // de colisiones de Arcade en curso.
-    this.scene.time.delayedCall(0, () => this.destroy());
-  }
-}
-
-/**
  * StreetActionScene
  *
  * Escena táctica cenital (estilo GTA 2 + Cyberdogs).
  * Contiene el escenario base: asfalto con cuadrícula neón, manzanas de
- * edificios con colisión estática, jugador, vehículo conducido con `E` y
- * tres dummies de prueba para validar combate y atropellos.
+ * edificios con colisión estática, jugador y vehículo conducido con `E`.
  */
 export class StreetActionScene extends Phaser.Scene {
   private buildings!: Phaser.Physics.Arcade.StaticGroup;
   private player!: PlayerController;
   private vehicleSystem!: VehicleSystem;
   private weaponSystem!: WeaponSystem;
-  private dummies!: Phaser.Physics.Arcade.StaticGroup;
   private enemyAiSystem!: EnemyAISystem;
   private crowdSystem: CrowdSystem | null = null;
   private pickupSystem: PickupSystem | null = null;
@@ -586,9 +403,6 @@ export class StreetActionScene extends Phaser.Scene {
       this.vehicleSystem.sprite,
       () => this.vehicleSystem.isDriving,
     );
-
-    this.createDummyTargets();
-    this.connectDummyCollisions();
 
     // Enemigos con IA: también reciben las balas del jugador.
     const enemyCount = this.incursionData
@@ -1179,7 +993,7 @@ export class StreetActionScene extends Phaser.Scene {
 
       case 'netrunner':
       case 'hacker': {
-        // Overload / EMP: pulso que daña y aturde dummies cercanos.
+        // Overload / EMP: pulso que daña y aturde a los enemigos cercanos.
         this.triggerEmpPulse();
         break;
       }
@@ -1218,22 +1032,7 @@ export class StreetActionScene extends Phaser.Scene {
     this.spawnEmpRing(origin.x, origin.y, 0xa855f7, 90);
     this.cameras.main.shake(120, 0.004);
 
-    for (const target of this.dummies.getChildren()) {
-      const dummy = target as DummyTarget;
-      if (
-        !dummy.isAlive ||
-        Phaser.Math.Distance.Between(origin.x, origin.y, dummy.x, dummy.y) >
-          VAL_EMP_RADIUS
-      ) {
-        continue;
-      }
-
-      this.emitDamage(dummy.x, dummy.y, VAL_EMP_DAMAGE, false);
-      dummy.applyDamage(VAL_EMP_DAMAGE);
-      dummy.applyStun(400);
-    }
-
-    // El EMP también aturde y daña a los enemigos cercanos.
+    // El EMP aturde y daña a los enemigos cercanos.
     this.enemyAiSystem.applyEmpPulse(
       origin.x,
       origin.y,
@@ -2800,118 +2599,6 @@ export class StreetActionScene extends Phaser.Scene {
         .setBlendMode(Phaser.BlendModes.ADD)
         .setDepth(3.6);
     }
-  }
-
-  /**
-   * Coloca tres dummies en calles despejadas cerca del punto de partida.
-   */
-  private createDummyTargets(): void {
-    DummyTarget.ensureTexture(this);
-    this.dummies = this.physics.add.staticGroup();
-
-    const preferredPositions = [
-      { x: 800, y: 450 },
-      { x: 800, y: 800 },
-      { x: 450, y: 800 },
-    ];
-    const positions = preferredPositions.map((position) =>
-      this.findOpenWorldPosition(position, 36),
-    );
-
-    for (const position of positions) {
-      const dummy = new DummyTarget(this, position.x, position.y);
-      this.dummies.add(dummy);
-
-      // El StaticGroup crea el cuerpo al añadirlo: lo refrescamos y lo
-      // dejamos explícitamente habilitado mientras el dummy está vivo.
-      dummy.refreshBody();
-      const body = dummy.body as Phaser.Physics.Arcade.StaticBody | null;
-      if (body) {
-        body.enable = true;
-      }
-    }
-  }
-
-  /** Conecta jugador, balas y vehículo con los dummies. */
-  private connectDummyCollisions(): void {
-    this.weaponSystem.registerTargetCollisions(
-      this.dummies,
-      (target, hit) => {
-        const dummy = target as DummyTarget;
-        this.emitDamage(dummy.x, dummy.y, hit.damage, hit.crit);
-        dummy.applyDamage(hit.damage);
-      },
-    );
-
-    // El jugador a pie no puede atravesar ni caminar sobre un dummy vivo.
-    this.physics.add.collider(
-      this.player,
-      this.dummies,
-      undefined,
-      (_player, target) =>
-        !this.vehicleSystem.isDriving && this.isDummyAlive(target),
-    );
-
-    // El vehículo choca con los dummies vivos y los atropella según su
-    // velocidad, sin importar el lado del impacto.
-    this.physics.add.collider(
-      this.vehicleSystem.sprite,
-      this.dummies,
-      (_vehicle, target) => {
-        if (this.isDummyAlive(target)) {
-          this.handleVehicleRam(target as DummyTarget);
-        }
-      },
-      (_vehicle, target) => this.isDummyAlive(target),
-    );
-  }
-
-  /** Comprueba si el objetivo es un dummy vivo. */
-  private isDummyAlive(target: unknown): boolean {
-    return target instanceof DummyTarget && target.isAlive;
-  }
-
-  /** Aplica daño de atropello proporcional a la velocidad del vehículo. */
-  private handleVehicleRam(dummy: DummyTarget): void {
-    const speed = this.vehicleSystem.speed;
-
-    if (
-      speed <= VEHICLE_RAM_MIN_SPEED ||
-      !dummy.isAlive ||
-      !dummy.canRam(this.time.now)
-    ) {
-      return;
-    }
-
-    dummy.markRam(this.time.now);
-
-    const damage =
-      speed >= VEHICLE_RAM_INSTANT_SPEED
-        ? dummy.hp
-        : Math.max(1, Math.round(speed * VEHICLE_RAM_DAMAGE_PER_SPEED));
-
-    this.emitDamage(
-      dummy.x,
-      dummy.y,
-      damage,
-      speed >= VEHICLE_RAM_INSTANT_SPEED,
-    );
-    dummy.applyDamage(damage);
-  }
-
-  /** Solicita un número flotante de daño a través del evento de escena. */
-  private emitDamage(
-    x: number,
-    y: number,
-    amount: number,
-    crit: boolean,
-  ): void {
-    this.events.emit(COMBAT_DAMAGE_EVENT, {
-      x,
-      y,
-      amount,
-      crit,
-    });
   }
 
   /** Número de daño que asciende y se desvanece sobre el impacto. */

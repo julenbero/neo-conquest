@@ -52,7 +52,7 @@ const ENEMY_BULLET_LIFETIME_MS = 2600;
 const ENEMY_BULLET_POOL_SIZE = 60;
 const ENEMY_BULLET_SIZE = 8;
 
-/** Atropello: mismos umbrales que contra los dummies. */
+/** Umbrales de daño por atropello con el vehículo. */
 const RAM_MIN_SPEED = 150;
 const RAM_INSTANT_SPEED = 320;
 const RAM_DAMAGE_PER_SPEED = 0.5;
