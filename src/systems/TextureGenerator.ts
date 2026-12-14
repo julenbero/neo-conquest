@@ -695,6 +695,10 @@ export const DISTRICT_BUILDING_CATEGORIES: Readonly<
   d09_orbital_port: ['bunker', 'tower', 'urban_ruins'],
   d10_solar_refinery: ['bunker', 'tower', 'urban_ruins'],
   d11_sunken_gardens: ['ramen', 'diner', 'urban_ruins'],
+  d12_salt_boilers: ['bunker', 'tower', 'urban_ruins'],
+  d13_star_lookout: ['tower', 'diner'],
+  d14_wind_pass: ['ramen', 'diner', 'urban_ruins'],
+  d15_central_dome: ['tower', 'diner'],
 };
 
 /** Nivel de caos visual por distrito real. */
@@ -712,6 +716,10 @@ export const DISTRICT_BUILDING_CHAOS: Readonly<
   d09_orbital_port: 'chaotic',
   d10_solar_refinery: 'chaotic',
   d11_sunken_gardens: 'chaotic',
+  d12_salt_boilers: 'chaotic',
+  d13_star_lookout: 'stable',
+  d14_wind_pass: 'chaotic',
+  d15_central_dome: 'stable',
 };
 
 /** Normaliza un id/nombre para comparar palabras clave sin acentos. */

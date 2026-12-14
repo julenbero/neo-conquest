@@ -73,7 +73,8 @@
         "d01_slums",
         "d03_port",
         "d05_core",
-        "d10_solar_refinery"
+        "d10_solar_refinery",
+        "d15_central_dome"
       ],
       "coordinates": {
         "x": -4,
@@ -99,7 +100,9 @@
         "d02_industrial",
         "d06_cyberhub",
         "d09_orbital_port",
-        "d10_solar_refinery"
+        "d10_solar_refinery",
+        "d14_wind_pass",
+        "d15_central_dome"
       ],
       "coordinates": {
         "x": 8,
@@ -125,7 +128,8 @@
         "d01_slums",
         "d05_core",
         "d07_financial",
-        "d08_pneumatic_clinic"
+        "d08_pneumatic_clinic",
+        "d12_salt_boilers"
       ],
       "coordinates": {
         "x": -10,
@@ -152,7 +156,10 @@
         "d04_market",
         "d06_cyberhub",
         "d07_financial",
-        "d10_solar_refinery"
+        "d10_solar_refinery",
+        "d12_salt_boilers",
+        "d13_star_lookout",
+        "d15_central_dome"
       ],
       "coordinates": {
         "x": 0,
@@ -179,7 +186,9 @@
         "d05_core",
         "d07_financial",
         "d09_orbital_port",
-        "d11_sunken_gardens"
+        "d11_sunken_gardens",
+        "d13_star_lookout",
+        "d14_wind_pass"
       ],
       "coordinates": {
         "x": 10,
@@ -206,7 +215,9 @@
         "d05_core",
         "d06_cyberhub",
         "d08_pneumatic_clinic",
-        "d11_sunken_gardens"
+        "d11_sunken_gardens",
+        "d12_salt_boilers",
+        "d13_star_lookout"
       ],
       "coordinates": {
         "x": 0,
@@ -230,7 +241,8 @@
       "bonusValue": 0.2,
       "neighbors": [
         "d04_market",
-        "d07_financial"
+        "d07_financial",
+        "d12_salt_boilers"
       ],
       "coordinates": {
         "x": -12,
@@ -254,7 +266,8 @@
       "bonusValue": 0.3,
       "neighbors": [
         "d03_port",
-        "d06_cyberhub"
+        "d06_cyberhub",
+        "d14_wind_pass"
       ],
       "coordinates": {
         "x": 12,
@@ -279,7 +292,8 @@
       "neighbors": [
         "d02_industrial",
         "d03_port",
-        "d05_core"
+        "d05_core",
+        "d15_central_dome"
       ],
       "coordinates": {
         "x": 4,
@@ -303,7 +317,9 @@
       "bonusValue": 0.2,
       "neighbors": [
         "d06_cyberhub",
-        "d07_financial"
+        "d07_financial",
+        "d13_star_lookout",
+        "d14_wind_pass"
       ],
       "coordinates": {
         "x": 12,
@@ -314,6 +330,109 @@
         "archetype": "medic",
         "hp": 500,
         "weaponId": "wpn_pulse_carbine"
+      }
+    },
+    {
+      "id": "d12_salt_boilers",
+      "name": "Sector 12: Barrio de las Calderas",
+      "owner": "iron_drifters",
+      "garrison": 7,
+      "fortificationLevel": 2,
+      "income": 1500,
+      "bonusType": "reparacion",
+      "bonusValue": 0.18,
+      "neighbors": [
+        "d04_market",
+        "d05_core",
+        "d07_financial",
+        "d08_pneumatic_clinic"
+      ],
+      "coordinates": {
+        "x": -6,
+        "z": -12
+      },
+      "commander": {
+        "name": "Tomas Caldero",
+        "archetype": "tank",
+        "hp": 560,
+        "weaponId": "wpn_rotary_cannon"
+      }
+    },
+    {
+      "id": "d13_star_lookout",
+      "name": "Sector 13: Mirador Estelar",
+      "owner": "corp_aegis",
+      "garrison": 7,
+      "fortificationLevel": 2,
+      "income": 1900,
+      "bonusType": "tecnologia",
+      "bonusValue": 0.25,
+      "neighbors": [
+        "d05_core",
+        "d07_financial",
+        "d11_sunken_gardens"
+      ],
+      "coordinates": {
+        "x": 6,
+        "z": -12
+      },
+      "commander": {
+        "name": "Astra Lind",
+        "archetype": "netrunner",
+        "hp": 430,
+        "weaponId": "wpn_emp_smg"
+      }
+    },
+    {
+      "id": "d14_wind_pass",
+      "name": "Sector 14: Paso del Viento",
+      "owner": "neon_kobra",
+      "garrison": 6,
+      "fortificationLevel": 1,
+      "income": 1650,
+      "bonusType": "contrabando",
+      "bonusValue": 0.3,
+      "neighbors": [
+        "d03_port",
+        "d06_cyberhub",
+        "d09_orbital_port",
+        "d11_sunken_gardens"
+      ],
+      "coordinates": {
+        "x": 12,
+        "z": 4
+      },
+      "commander": {
+        "name": "Vela Ruda",
+        "archetype": "smuggler",
+        "hp": 410,
+        "weaponId": "wpn_plasma_shotgun"
+      }
+    },
+    {
+      "id": "d15_central_dome",
+      "name": "Sector 15: Cúpula Central",
+      "owner": "corp_aegis",
+      "garrison": 11,
+      "fortificationLevel": 3,
+      "income": 2300,
+      "bonusType": "tecnologia",
+      "bonusValue": 0.2,
+      "neighbors": [
+        "d02_industrial",
+        "d03_port",
+        "d05_core",
+        "d10_solar_refinery"
+      ],
+      "coordinates": {
+        "x": 0,
+        "z": 8
+      },
+      "commander": {
+        "name": "Director Alba",
+        "archetype": "tank",
+        "hp": 820,
+        "weaponId": "wpn_railgun"
       }
     }
   ]
