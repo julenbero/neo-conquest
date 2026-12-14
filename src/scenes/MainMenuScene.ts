@@ -98,21 +98,27 @@ const CONTROL_SECTIONS: ControlSection[] = [
 ];
 
 const RULES_TEXT = `OBJETIVO
-Conquista los 15 distritos de Neo-Andes para Syndicate Zero. Cada sector controlado aporta ingresos y refuerza tu posición.
-
+Conquista los 15 distritos de Neo-Andes para Syndicate Zero. Cada sector aporta ingresos y puntuación global.
 MAPA ESTRATÉGICO
 • Haz clic en un distrito para ver propietario, tropas [XX], fortaleza y amenaza.
-• REFORZAR suma 1 tropa a un distrito propio y consume 1 punto de acción.
-• INCURSIONAR resuelve un ataque automático: consume 1 punto y créditos según fortaleza y amenaza.
-• TURN CYCLE repone tus puntos, paga ingresos y mueve a las facciones rivales.
-
+• REFORZAR: +1 tropa en un distrito propio por 1 punto de acción.
+• INCURSIONAR: ataque automático; cuesta 1 punto y créditos según fortaleza y amenaza.
+• TURN CYCLE: paga ingresos, repone puntos y mueve a las facciones rivales.
 MODO ACCIÓN
-LAUNCH RAID (ACTION MODE) despliega a tus 4 runners en un distrito rival.
-Elimina a todos los hostiles para conquistarlo. Si caen los 4, la misión fracasa.
-Recoge créditos, escudos, armas y la llave del vehículo para obtener ventajas.
-
+LAUNCH RAID despliega a tu escuadrón en un distrito rival. Elimina a todos los hostiles para conquistarlo; si caen los 4 runners, la misión fracasa.
+RECOMPENSAS DE DISTRITO
+• Dinero: de 100 a 1800¢ según el icono recogido en la calle.
+• Escudo +50 · Vida +35 · Energía: +35 escudo y +12 vida.
+• Rifle: cambia tu arma. Munición: cargador completo y +15 escudo.
+• Control remoto: entra directamente al blindado.
+• Reaparecen en otro punto; el control remoto, al salir del vehículo.
+RECOMPENSAS GLOBALES
+• Al conquistar un distrito obtienes 2–4 recompensas, créditos extra y la Insignia de Conquista.
+• Al reclamarlas, los créditos se suman a tu saldo y los ítems quedan en tu inventario persistente.
+• Puntuación: distritos×1000 + créditos + guarniciones×25 + fortificaciones×100.
+• Con sesión AWS tu puntuación se publica en el RANKING; como invitado, no.
 ECONOMÍA
-Si tus créditos bajan del mínimo operativo, entrarás en bancarrota y tendrás que reiniciar la campaña.`;
+Si tus créditos bajan del mínimo operativo y no puedes recuperarte, entrarás en bancarrota y tendrás que reiniciar la campaña.`;
 
 export class MainMenuScene extends Phaser.Scene {
   private mainContainer!: Phaser.GameObjects.Container;
@@ -949,12 +955,12 @@ export class MainMenuScene extends Phaser.Scene {
       'Campaña por turnos + incursiones en tiempo real',
     );
 
-    const body = this.add.text(232, 176, RULES_TEXT, {
+    const body = this.add.text(232, 172, RULES_TEXT, {
       fontFamily: FONT_FAMILY,
-      fontSize: '14px',
+      fontSize: '12px',
       color: '#dbeafe',
       wordWrap: { width: 816 },
-      lineSpacing: 3,
+      lineSpacing: 1,
     });
 
     this.rulesContainer.add(body);
