@@ -75,11 +75,6 @@ const DEFAULT_BOUNDS: AlphaBounds = {
   height: FALLBACK_CHARACTER_SIZE,
 };
 
-const DEFAULT_ENEMY_SIZING: EnemySizing = {
-  visibleHeight: 48,
-  bodyRadius: 11,
-};
-
 const VEHICLE_ALPHA_BOUNDS: Readonly<Record<string, AlphaBounds>> = {
   vehicle_armored: { x: 250, y: 182, width: 1808, height: 1392 },
   vehicle_police: { x: 18, y: 22, width: 432, height: 256 },
@@ -187,7 +182,9 @@ export function applyEnemySpriteSize(
   sprite: Phaser.Physics.Arcade.Sprite,
   textureKey: string,
 ): number {
-  const sizing = ENEMY_SIZING[textureKey] ?? DEFAULT_ENEMY_SIZING;
+  const sizing = textureKey.includes('heavy')
+    ? ENEMY_SIZING.enemy_heavy!
+    : ENEMY_SIZING.enemy_grunt!;
   const bounds = getGridSpriteBounds(textureKey);
   return applyCharacterSizing(
     sprite,

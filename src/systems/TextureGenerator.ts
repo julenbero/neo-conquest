@@ -96,18 +96,65 @@ export interface SpriteRegion {
 }
 
 /**
- * Regiones de `enemy_grid.png` (2688x1512) que se extraen como texturas
- * individuales. Ajusta aquí las coordenadas si cambia la ilustración: cada
- * región se recorta, se le quita el fondo claro y se registra con su clave.
- * Añadir más entradas permite variantes de disparo/movimiento sin tocar el
- * resto del código.
+ * Regiones de `enemy_grid.png` (2688x1512): las cuatro filas de personajes
+ * se extraen como ciclos individuales. La primera fila de cada tipo es su
+ * ciclo de caminata y la segunda, su ciclo de disparo:
+ * - `enemy_grunt_walk0-7` / `enemy_grunt_fire0-7`
+ * - `enemy_heavy_walk0-5` / `enemy_heavy_fire0-5`
+ * Las claves base `enemy_grunt` y `enemy_heavy` apuntan a walk0.
  */
 export const ENEMY_GRID_REGIONS: Readonly<Record<string, SpriteRegion>> = {
-  // Enemigo táctico oscuro (fila superior izquierda).
-  [ENEMY_TEXTURES[0]]: { x: 88, y: 166, width: 218, height: 270 },
-  // Enemigo pesado carmesí (esquina inferior derecha).
-  [ENEMY_TEXTURES[1]]: { x: 1894, y: 1204, width: 426, height: 264 },
+  ['enemy_grunt_walk0']: { x: 87, y: 165, width: 218, height: 270 },
+  ['enemy_grunt_walk1']: { x: 383, y: 165, width: 287, height: 270 },
+  ['enemy_grunt_walk2']: { x: 681, y: 161, width: 190, height: 274 },
+  ['enemy_grunt_walk3']: { x: 958, y: 165, width: 210, height: 269 },
+  ['enemy_grunt_walk4']: { x: 1406, y: 165, width: 212, height: 270 },
+  ['enemy_grunt_walk5']: { x: 1698, y: 165, width: 289, height: 270 },
+  ['enemy_grunt_walk6']: { x: 1994, y: 161, width: 189, height: 274 },
+  ['enemy_grunt_walk7']: { x: 2258, y: 165, width: 167, height: 269 },
+  ['enemy_grunt_fire0']: { x: 87, y: 469, width: 287, height: 270 },
+  ['enemy_grunt_fire1']: { x: 386, y: 517, width: 211, height: 221 },
+  ['enemy_grunt_fire2']: { x: 679, y: 466, width: 191, height: 273 },
+  ['enemy_grunt_fire3']: { x: 968, y: 467, width: 145, height: 271 },
+  ['enemy_grunt_fire4']: { x: 1407, y: 467, width: 224, height: 272 },
+  ['enemy_grunt_fire5']: { x: 1698, y: 474, width: 237, height: 265 },
+  ['enemy_grunt_fire6']: { x: 1985, y: 470, width: 231, height: 269 },
+  ['enemy_grunt_fire7']: { x: 2274, y: 474, width: 144, height: 264 },
+  ['enemy_heavy_walk0']: { x: 80, y: 849, width: 252, height: 321 },
+  ['enemy_heavy_walk1']: { x: 381, y: 899, width: 287, height: 271 },
+  ['enemy_heavy_walk2']: { x: 677, y: 899, width: 233, height: 271 },
+  ['enemy_heavy_walk3']: { x: 961, y: 899, width: 316, height: 271 },
+  ['enemy_heavy_walk4']: { x: 1389, y: 867, width: 428, height: 314 },
+  ['enemy_heavy_walk5']: { x: 1874, y: 863, width: 435, height: 309 },
+  ['enemy_heavy_fire0']: { x: 93, y: 1196, width: 224, height: 277 },
+  ['enemy_heavy_fire1']: { x: 381, y: 1202, width: 231, height: 271 },
+  ['enemy_heavy_fire2']: { x: 676, y: 1250, width: 224, height: 223 },
+  ['enemy_heavy_fire3']: { x: 969, y: 1204, width: 146, height: 269 },
+  ['enemy_heavy_fire4']: { x: 1392, y: 1213, width: 407, height: 266 },
+  ['enemy_heavy_fire5']: { x: 1893, y: 1200, width: 426, height: 267 },
+  [ENEMY_TEXTURES[0]]: { x: 87, y: 165, width: 218, height: 270 },
+  [ENEMY_TEXTURES[1]]: { x: 80, y: 849, width: 252, height: 321 },
 };
+
+/** Tipo de enemigo usado por las claves de animación. */
+export type EnemyKind = 'grunt' | 'heavy';
+
+/** Clave de un cuadro de enemigo. */
+export function enemyFrameKey(
+  kind: EnemyKind,
+  mode: 'walk' | 'fire',
+  frame: number,
+): string {
+  return `enemy_${kind}_${mode}${frame}`;
+}
+
+/** Clave de animación nativa de un enemigo. */
+export function enemyAnimationKey(
+  kind: EnemyKind,
+  mode: 'walk' | 'fire',
+): string {
+  return `enemy_${kind}_${mode}`;
+}
 
 /** Poses extraídas de cada fila de `runner_grid.png`. */
 export interface RunnerPoseLayout {
@@ -1022,6 +1069,7 @@ export class TextureGenerator {
 
     TextureGenerator.generateEnemy(scene, ENEMY_TEXTURES[0], false);
     TextureGenerator.generateEnemy(scene, ENEMY_TEXTURES[1], true);
+    TextureGenerator.registerEnemyAnimations(scene);
     TextureGenerator.generateArmoredVehicle(scene);
     TextureGenerator.generatePoliceVehicle(scene);
     TextureGenerator.generateSedan(scene);
@@ -1454,6 +1502,40 @@ export class TextureGenerator {
   // -------------------------------------------------------------------------
   // Enemigos
   // -------------------------------------------------------------------------
+
+  /** Registra los ciclos de caminata/disparo de grunt y heavy si existen. */
+  private static registerEnemyAnimations(scene: Phaser.Scene): void {
+    const cycles: Array<{
+      kind: EnemyKind;
+      mode: 'walk' | 'fire';
+      frameRate: number;
+    }> = [
+      { kind: 'grunt', mode: 'walk', frameRate: 10 },
+      { kind: 'grunt', mode: 'fire', frameRate: 12 },
+      { kind: 'heavy', mode: 'walk', frameRate: 8 },
+      { kind: 'heavy', mode: 'fire', frameRate: 10 },
+    ];
+
+    for (const cycle of cycles) {
+      const animationKey = enemyAnimationKey(cycle.kind, cycle.mode);
+      if (scene.anims.exists(animationKey)) {
+        continue;
+      }
+      const frameCount = cycle.kind === 'grunt' ? 8 : 6;
+      const frames = Array.from({ length: frameCount }, (_, frame) =>
+        enemyFrameKey(cycle.kind, cycle.mode, frame),
+      ).filter((key) => scene.textures.exists(key));
+      if (frames.length < 2) {
+        continue;
+      }
+      scene.anims.create({
+        key: animationKey,
+        frames: frames.map((key) => ({ key })),
+        frameRate: cycle.frameRate,
+        repeat: -1,
+      });
+    }
+  }
 
   private static generateEnemy(
     scene: Phaser.Scene,

@@ -636,7 +636,7 @@ export class StreetActionScene extends Phaser.Scene {
         : null,
     );
     this.weaponSystem.update(delta);
-    this.enemyAiSystem.update();
+    this.enemyAiSystem.update(delta);
     this.crowdSystem?.update(_time, delta);
     this.pickupSystem?.update(_time);
     this.updateBuildingFireEffects(_time);

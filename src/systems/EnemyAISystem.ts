@@ -5,6 +5,8 @@ import { VehicleSystem } from './VehicleSystem';
 import {
   ENEMY_TEXTURES,
   MUZZLE_FLASH_TEXTURE_KEY,
+  enemyAnimationKey,
+  type EnemyKind,
 } from './TextureGenerator';
 import { COMBAT_DAMAGE_EVENT } from '../types/combat';
 
@@ -36,6 +38,8 @@ const DEFAULT_ENEMY_DEFINITION: EnemyDefinition = {
 const ENEMY_DETECTION_RADIUS = 420;
 const ENEMY_PATROL_SPEED = 62;
 const ENEMY_CHASE_SPEED = 105;
+const ENEMY_PATROL_ACCELERATION = 180;
+const ENEMY_CHASE_ACCELERATION = 320;
 const ENEMY_MIN_DISTANCE = 170;
 const ENEMY_MAX_ENGAGE_DISTANCE = 310;
 const ENEMY_PATROL_RANGE = 90;
@@ -90,6 +94,11 @@ class Enemy extends Phaser.Physics.Arcade.Sprite {
   readonly patrolA: Phaser.Math.Vector2;
   readonly patrolB: Phaser.Math.Vector2;
   patrolTarget: Phaser.Math.Vector2;
+  readonly kind: EnemyKind;
+  readonly walkAnimationKey: string;
+  readonly fireAnimationKey: string;
+  readonly velocity = new Phaser.Math.Vector2();
+  fireAnimUntil = 0;
   lastShotAt = -Infinity;
   lastRamAt = -Infinity;
   stunUntil = 0;
@@ -97,7 +106,7 @@ class Enemy extends Phaser.Physics.Arcade.Sprite {
   private readonly barBack: Phaser.GameObjects.Rectangle;
   private readonly barFill: Phaser.GameObjects.Rectangle;
   private readonly barWidth: number;
-  private readonly barOffset: number;
+  private barOffset: number;
   private flashTimer?: Phaser.Time.TimerEvent;
 
   constructor(
@@ -116,9 +125,27 @@ class Enemy extends Phaser.Physics.Arcade.Sprite {
     this.hp = definition.maxHp;
     this.barWidth = definition.barWidth;
 
+    this.kind = textureKey === ENEMY_TEXTURES[1] ? 'heavy' : 'grunt';
+    this.walkAnimationKey = enemyAnimationKey(this.kind, 'walk');
+    this.fireAnimationKey = enemyAnimationKey(this.kind, 'fire');
+
     this.setDepth(y);
     this.setCollideWorldBounds(true);
+    this.setBounce(0.05);
     const visibleHeight = applyEnemySpriteSize(this, textureKey);
+    this.on(
+      Phaser.Animations.Events.ANIMATION_UPDATE,
+      (_animation: Phaser.Animations.Animation, frame: Phaser.Animations.AnimationFrame) => {
+        const frameKey = frame.frame.texture.key;
+        if (this.scene.textures.exists(frameKey)) {
+          this.barOffset =
+            applyEnemySpriteSize(this, frameKey) / 2 + ENEMY_BAR_GAP;
+        }
+      },
+    );
+    if (scene.anims.exists(this.walkAnimationKey)) {
+      this.play(this.walkAnimationKey, true);
+    }
 
     // La barra queda centrada justo por encima de la silueta visible.
     this.barOffset = visibleHeight / 2 + ENEMY_BAR_GAP;
@@ -163,6 +190,34 @@ class Enemy extends Phaser.Physics.Arcade.Sprite {
       this.x - this.barWidth / 2 + 1,
       this.y - this.barOffset,
     );
+  }
+
+  /** Reproduce la animación de disparo durante unos instantes. */
+  playFireAnimation(now: number): void {
+    this.fireAnimUntil = now + 380;
+    if (this.scene.anims.exists(this.fireAnimationKey)) {
+      this.play(this.fireAnimationKey, true);
+    }
+  }
+
+  /** Mantiene caminata/disparo y sincroniza la cadencia con la velocidad. */
+  updateAnimationState(now: number): void {
+    const desiredKey =
+      now < this.fireAnimUntil && this.scene.anims.exists(this.fireAnimationKey)
+        ? this.fireAnimationKey
+        : this.walkAnimationKey;
+    if (this.scene.anims.exists(desiredKey)) {
+      if (this.anims.currentAnim?.key !== desiredKey) {
+        this.play(desiredKey, true);
+      } else if (!this.anims.isPlaying) {
+        this.anims.resume();
+      }
+      const speed = this.velocity.length();
+      this.anims.timeScale = Phaser.Math.Clamp(speed / 55, 0.65, 1.9);
+      if (speed < 3) {
+        this.anims.pause();
+      }
+    }
   }
 
   /** Aplica daño y devuelve true si el enemigo ha sido destruido. */
@@ -438,7 +493,7 @@ export class EnemyAISystem {
   }
 
   /** Actualiza la IA de cada enemigo y recicla proyectiles. */
-  update(): void {
+  update(delta = 16.7): void {
     const now = this.scene.time.now;
     const target = this.vehicleSystem.isDriving
       ? this.vehicleSystem.sprite
@@ -453,7 +508,9 @@ export class EnemyAISystem {
       enemy.updateBars();
 
       if (now < enemy.stunUntil) {
+        enemy.velocity.set(0, 0);
         enemy.setVelocity(0, 0);
+        enemy.anims.pause();
         enemy.setDepth(enemy.y);
         continue;
       }
@@ -467,10 +524,11 @@ export class EnemyAISystem {
       enemy.state = distance <= ENEMY_DETECTION_RADIUS ? 'CHASE' : 'PATROL';
 
       if (enemy.state === 'CHASE') {
-        this.updateChase(enemy, target, distance, now);
+        this.updateChase(enemy, target, distance, now, delta);
       } else {
-        this.updatePatrol(enemy);
+        this.updatePatrol(enemy, delta);
       }
+      enemy.updateAnimationState(now);
 
       // Y-sorting 2.5D tras mover al enemigo en este frame.
       enemy.setDepth(enemy.y);
@@ -484,6 +542,7 @@ export class EnemyAISystem {
     target: Phaser.Physics.Arcade.Sprite,
     distance: number,
     now: number,
+    delta: number,
   ): void {
     const angle = Phaser.Math.Angle.Between(
       enemy.x,
@@ -491,33 +550,36 @@ export class EnemyAISystem {
       target.x,
       target.y,
     );
-    this.faceAngle(enemy, angle);
 
+    let desiredX = 0;
+    let desiredY = 0;
     if (distance > ENEMY_MAX_ENGAGE_DISTANCE) {
-      enemy.setVelocity(
-        Math.cos(angle) * ENEMY_CHASE_SPEED,
-        Math.sin(angle) * ENEMY_CHASE_SPEED,
-      );
+      desiredX = Math.cos(angle) * ENEMY_CHASE_SPEED;
+      desiredY = Math.sin(angle) * ENEMY_CHASE_SPEED;
     } else if (distance < ENEMY_MIN_DISTANCE) {
-      enemy.setVelocity(
-        -Math.cos(angle) * ENEMY_CHASE_SPEED * 0.8,
-        -Math.sin(angle) * ENEMY_CHASE_SPEED * 0.8,
-      );
+      desiredX = -Math.cos(angle) * ENEMY_CHASE_SPEED * 0.8;
+      desiredY = -Math.sin(angle) * ENEMY_CHASE_SPEED * 0.8;
     } else {
       // Mantiene la distancia orbitando lateralmente.
       const strafe = Math.sin(now / 600 + enemy.x + enemy.y) >= 0 ? 1 : -1;
-      enemy.setVelocity(
-        -Math.sin(angle) * ENEMY_CHASE_SPEED * 0.45 * strafe,
-        Math.cos(angle) * ENEMY_CHASE_SPEED * 0.45 * strafe,
-      );
+      desiredX = -Math.sin(angle) * ENEMY_CHASE_SPEED * 0.45 * strafe;
+      desiredY = Math.cos(angle) * ENEMY_CHASE_SPEED * 0.45 * strafe;
     }
+
+    this.setSmoothedVelocity(
+      enemy,
+      desiredX,
+      desiredY,
+      ENEMY_CHASE_ACCELERATION,
+      delta,
+    );
 
     if (distance <= ENEMY_DETECTION_RADIUS) {
       this.tryFire(enemy, target, now);
     }
   }
 
-  private updatePatrol(enemy: Enemy): void {
+  private updatePatrol(enemy: Enemy, delta: number): void {
     const body = enemy.body as Phaser.Physics.Arcade.Body | null;
     const blocked =
       body !== null &&
@@ -546,20 +608,46 @@ export class EnemyAISystem {
       enemy.patrolTarget.y,
     );
 
-    this.faceAngle(enemy, angle);
-    enemy.setVelocity(
+    this.setSmoothedVelocity(
+      enemy,
       Math.cos(angle) * ENEMY_PATROL_SPEED,
       Math.sin(angle) * ENEMY_PATROL_SPEED,
+      ENEMY_PATROL_ACCELERATION,
+      delta,
     );
   }
 
   /**
-   * Vista 2.5D: el enemigo nunca gira hasta quedar de cabeza. Mantiene su
-   * postura vertical y solo voltea horizontalmente hacia donde apunta.
+   * Acelera suavemente hacia la velocidad deseada y orienta el sprite en
+   * 2.5D con flipX según la velocidad real del cuerpo (nunca rota 360°).
    */
-  private faceAngle(enemy: Enemy, angle: number): void {
+  private setSmoothedVelocity(
+    enemy: Enemy,
+    desiredX: number,
+    desiredY: number,
+    acceleration: number,
+    delta: number,
+  ): void {
+    const maxDelta = acceleration * Math.min(delta / 1000, 0.05);
+    let deltaX = desiredX - enemy.velocity.x;
+    let deltaY = desiredY - enemy.velocity.y;
+    const deltaLength = Math.hypot(deltaX, deltaY);
+    if (deltaLength > maxDelta && deltaLength > 0.001) {
+      const scale = maxDelta / deltaLength;
+      deltaX *= scale;
+      deltaY *= scale;
+    }
+    enemy.velocity.x += deltaX;
+    enemy.velocity.y += deltaY;
+
+    enemy.setVelocity(enemy.velocity.x, enemy.velocity.y);
     enemy.setRotation(0);
-    enemy.setFlipX(angle < -Math.PI / 2 || angle > Math.PI / 2);
+    const bodyVelocityX =
+      (enemy.body as Phaser.Physics.Arcade.Body | null)?.velocity.x ??
+      enemy.velocity.x;
+    enemy.setFlipX(
+      Math.abs(bodyVelocityX) > 2 ? bodyVelocityX < 0 : desiredX < 0,
+    );
   }
 
   private tryFire(
@@ -614,6 +702,7 @@ export class EnemyAISystem {
     bullet.setData('expireAt', now + ENEMY_BULLET_LIFETIME_MS);
 
     this.spawnMuzzleFlash(muzzleX, muzzleY, angle);
+    enemy.playFireAnimation(now);
   }
 
   /** Destello rojizo en la boca del rifle enemigo. */
