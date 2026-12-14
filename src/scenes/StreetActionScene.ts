@@ -519,6 +519,12 @@ export class StreetActionScene extends Phaser.Scene {
       vehicleSpawn.y,
     );
 
+    // El vehículo también colisiona físicamente con postes, hidrantes,
+    // semáforos y barreras (además del daño por atropello registrado abajo).
+    this.physics.add.collider(
+      this.vehicleSystem.sprite,
+      this.actionPropTargets,
+    );
     this.physics.add.overlap(
       this.vehicleSystem.sprite,
       this.actionPropTargets,
