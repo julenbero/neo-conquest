@@ -53,7 +53,11 @@ function getApiBaseUrl(): string | undefined {
     return undefined;
   }
 
-  const trimmed = raw.trim().replace(/\/+$/, '');
+  let trimmed = raw.trim().replace(/\/+$/, '');
+  // Tolera que se pegue el output TurnApiUrl (.../Prod/turn) en vez de la base (.../Prod).
+  if (trimmed.endsWith('/turn')) {
+    trimmed = trimmed.slice(0, -'/turn'.length).replace(/\/+$/, '');
+  }
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
