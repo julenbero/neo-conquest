@@ -29,6 +29,8 @@ sam build
 sam deploy --guided   # stack neo-district-backend: API, ranking, Cognito y hosting
 ```
 
+> Importante: no borres `.aws-sam/` entre `sam build` y `sam deploy`. Si lo borras —o partes de un clon limpio—, repite `sam build` inmediatamente antes de desplegar; en caso contrario SAM empaquetará los handlers `.ts` fuente y Lambda fallará al arrancar con *Cannot find module 'turnHandler'* / *Cannot find module 'rankingHandler'*.
+
 > Nota: `esbuild` es una **dependencia regular** —no de desarrollo— porque el builder de SAM instala solo las dependencias de producción en su directorio temporal; si queda en `devDependencies`, `sam build` falla con *Cannot find esbuild*.
 
 El stack también crea el bucket del frontend y la distribución CloudFront. Tras el primer despliegue, pública el build con:
