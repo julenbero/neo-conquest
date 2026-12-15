@@ -141,7 +141,13 @@ export class MainMenuScene extends Phaser.Scene {
   private rankingAuthButton: MenuButton | null = null;
   private rankingModeButton: MenuButton | null = null;
   private rankingMenuButton: MenuButton | null = null;
-  private readonly rankingRowTexts: Phaser.GameObjects.Text[] = [];
+  private readonly rankingRowTexts: Array<{
+    position: Phaser.GameObjects.Text;
+    username: Phaser.GameObjects.Text;
+    districts: Phaser.GameObjects.Text;
+    credits: Phaser.GameObjects.Text;
+    score: Phaser.GameObjects.Text;
+  }> = [];
   private readonly rankingFields: Partial<Record<RankingFieldName, RankingField>> = {};
   private readonly rankingFieldValues: Record<RankingFieldName, string> = {
     email: '',
@@ -1386,31 +1392,45 @@ export class MainMenuScene extends Phaser.Scene {
       .setOrigin(0.5, 0);
     this.rankingContainer.add(this.rankingMessageText);
 
-    const heading = this.add
-      .text(
-        DESIGN_WIDTH / 2,
-        388,
-        'POS   JUGADOR                    DISTRITOS   CRÉDITOS   PUNTOS',
-        {
+    const rankingColumns = [
+      { key: 'position', label: 'POS', x: 270, originX: 0.5 },
+      { key: 'username', label: 'JUGADOR', x: 330, originX: 0 },
+      { key: 'districts', label: 'DISTRITOS', x: 715, originX: 0.5 },
+      { key: 'credits', label: 'CRÉDITOS', x: 885, originX: 1 },
+      { key: 'score', label: 'PUNTOS', x: 1040, originX: 1 },
+    ] as const;
+
+    for (const column of rankingColumns) {
+      const heading = this.add
+        .text(column.x, 388, column.label, {
           fontFamily: FONT_FAMILY,
           fontSize: '11px',
           letterSpacing: 1,
           color: '#22d3ee',
           fontStyle: 'bold',
-        },
-      )
-      .setOrigin(0.5);
-    this.rankingContainer.add(heading);
+        })
+        .setOrigin(column.originX, 0.5);
+      this.rankingContainer.add(heading);
+    }
 
     for (let index = 0; index < 8; index += 1) {
-      const row = this.add
-        .text(DESIGN_WIDTH / 2, 414 + index * 24, '', {
-          fontFamily: FONT_FAMILY,
-          fontSize: '12px',
-          color: '#dbeafe',
-        })
-        .setOrigin(0.5);
-      this.rankingContainer.add(row);
+      const y = 414 + index * 24;
+      const makeCell = (x: number, originX: number) =>
+        this.add
+          .text(x, y, '', {
+            fontFamily: FONT_FAMILY,
+            fontSize: '12px',
+            color: '#dbeafe',
+          })
+          .setOrigin(originX, 0.5);
+      const row = {
+        position: makeCell(270, 0.5),
+        username: makeCell(330, 0),
+        districts: makeCell(715, 0.5),
+        credits: makeCell(885, 1),
+        score: makeCell(1040, 1),
+      };
+      this.rankingContainer.add(Object.values(row));
       this.rankingRowTexts.push(row);
     }
 
@@ -1562,20 +1582,25 @@ export class MainMenuScene extends Phaser.Scene {
     this.rankingRowTexts.forEach((row, index) => {
       const entry = this.rankingEntries[index];
       if (!entry) {
-        row.setText('');
+        row.position.setText('');
+        row.username.setText('');
+        row.districts.setText('');
+        row.credits.setText('');
+        row.score.setText('');
         return;
       }
-      const position = String(index + 1).padStart(2, '0');
-      const username = entry.username.slice(0, 18).padEnd(20, ' ');
-      row.setText(
-        `${position}   ${username} ${entry.districtsOwned}/15    ${entry.credits.toLocaleString('es-ES')}¢    ${entry.score.toLocaleString('es-ES')}`,
-      );
-      row.setColor(
+      const color =
         this.rankingSession &&
-          entry.username.toLowerCase() === this.rankingSession.username.toLowerCase()
+        entry.username.toLowerCase() === this.rankingSession.username.toLowerCase()
           ? '#facc15'
-          : '#dbeafe',
-      );
+          : '#dbeafe';
+      row.position.setText(String(index + 1).padStart(2, '0')).setColor(color);
+      row.username.setText(entry.username.slice(0, 24)).setColor(color);
+      row.districts.setText(`${entry.districtsOwned}/15`).setColor(color);
+      row.credits
+        .setText(`${entry.credits.toLocaleString('es-ES')}¢`)
+        .setColor(color);
+      row.score.setText(entry.score.toLocaleString('es-ES')).setColor(color);
     });
   }
 
