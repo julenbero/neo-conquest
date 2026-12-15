@@ -151,16 +151,24 @@ async function cognitoRequest(
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-amz-json-1.1',
-        'X-Amz-Target': `AmazonCognitoIdentityServiceProvider.${target}`,
+        'X-Amz-Target': `AWSCognitoIdentityProviderService.${target}`,
       },
       body: JSON.stringify(body),
     },
   );
   const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (!response.ok) {
-    const message = payload.Message;
+    // Cognito devuelve los errores como { __type, message } en minúscula.
+    const message =
+      typeof payload.message === 'string' && payload.message.length > 0
+        ? payload.message
+        : typeof payload.Message === 'string' && payload.Message.length > 0
+          ? payload.Message
+          : typeof payload.__type === 'string'
+            ? payload.__type
+            : '';
     throw new Error(
-      typeof message === 'string' && message.length > 0
+      message.length > 0
         ? message
         : `Error de autenticación (${response.status}).`,
     );

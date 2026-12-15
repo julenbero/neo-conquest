@@ -1703,10 +1703,18 @@ export class MainMenuScene extends Phaser.Scene {
       await this.refreshRankingData();
     } catch (error) {
       this.rankingBusy = false;
-      this.setRankingMessage(
-        error instanceof Error ? error.message : 'No se pudo iniciar sesión.',
-        true,
-      );
+      const errorMessage =
+        error instanceof Error ? error.message : 'No se pudo iniciar sesión.';
+      if (errorMessage.toLowerCase().includes('not confirmed')) {
+        this.rankingPendingConfirmation = true;
+        this.activeRankingField = 'code';
+        this.setRankingMessage(
+          'Tu cuenta aún no está confirmada. Introduce el código de tu correo o pulsa REENVIAR CÓDIGO.',
+          true,
+        );
+      } else {
+        this.setRankingMessage(errorMessage, true);
+      }
       soundEffects.play('uiError');
       this.refreshRankingAuthUI();
     }
@@ -1743,10 +1751,23 @@ export class MainMenuScene extends Phaser.Scene {
       }
       soundEffects.play('uiConfirm');
     } catch (error) {
-      this.setRankingMessage(
-        error instanceof Error ? error.message : 'No se pudo completar la operación.',
-        true,
-      );
+      const errorMessage =
+        error instanceof Error
+          ? error.message
+          : 'No se pudo completar la operación.';
+      if (
+        !this.rankingPendingConfirmation &&
+        errorMessage.toLowerCase().includes('already exists')
+      ) {
+        this.rankingPendingConfirmation = true;
+        this.activeRankingField = 'code';
+        this.setRankingMessage(
+          'La cuenta ya existe. Si aún no confirmaste el correo, introduce el código o pulsa REENVIAR CÓDIGO; si ya está confirmada, inicia sesión.',
+          true,
+        );
+      } else {
+        this.setRankingMessage(errorMessage, true);
+      }
       soundEffects.play('uiError');
     } finally {
       this.rankingBusy = false;
