@@ -212,7 +212,8 @@ async function getRanking(entriesLimit = 50): Promise<RankingEntry[]> {
     new QueryCommand({
       TableName: TABLE_NAME,
       IndexName: 'ScoreIndex',
-      KeyConditionExpression: 'partition = :partition',
+      KeyConditionExpression: '#partition = :partition',
+      ExpressionAttributeNames: { '#partition': 'partition' },
       ExpressionAttributeValues: { ':partition': 'ALL' },
       ScanIndexForward: false,
       Limit: entriesLimit,
