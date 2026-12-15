@@ -13,12 +13,23 @@ Parameters:
     Default: neo-district-world
     Description: Nombre de la tabla DynamoDB con el estado de la partida.
 
+  DeployFrontendHosting:
+    Type: String
+    Default: 'true'
+    AllowedValues:
+      - 'true'
+      - 'false'
+    Description: Crear S3 + CloudFront para el frontend. Ponte en false si la cuenta aún no está verificada para CloudFront.
+
 Globals:
   Api:
     Cors:
       AllowOrigin: "'*'"
       AllowHeaders: "'Authorization,Content-Type'"
       AllowMethods: "'GET,POST,OPTIONS'"
+
+Conditions:
+  CreateFrontendHosting: !Equals [!Ref DeployFrontendHosting, 'true']
 
 Resources:
   GameStateTable:
@@ -181,6 +192,7 @@ Resources:
 
   FrontendBucket:
     Type: AWS::S3::Bucket
+    Condition: CreateFrontendHosting
     Properties:
       PublicAccessBlockConfiguration:
         BlockPublicAcls: true
@@ -192,6 +204,7 @@ Resources:
 
   FrontendOriginAccessControl:
     Type: AWS::CloudFront::OriginAccessControl
+    Condition: CreateFrontendHosting
     Properties:
       OriginAccessControlConfig:
         Name: neo-district-frontend-oac
@@ -201,6 +214,7 @@ Resources:
 
   FrontendDistribution:
     Type: AWS::CloudFront::Distribution
+    Condition: CreateFrontendHosting
     Properties:
       DistributionConfig:
         Enabled: true
@@ -245,6 +259,7 @@ Resources:
 
   FrontendBucketPolicy:
     Type: AWS::S3::BucketPolicy
+    Condition: CreateFrontendHosting
     Properties:
       Bucket: !Ref FrontendBucket
       PolicyDocument:
@@ -263,15 +278,15 @@ Resources:
 Outputs:
   FrontendBucketName:
     Description: Bucket S3 del frontend compilado.
-    Value: !Ref FrontendBucket
+    Value: !If [CreateFrontendHosting, !Ref FrontendBucket, '']
 
   WebsiteUrl:
     Description: URL pública del frontend (CloudFront, HTTPS).
-    Value: !Sub 'https://${FrontendDistribution.DomainName}'
+    Value: !If [CreateFrontendHosting, !Sub 'https://${FrontendDistribution.DomainName}', '']
 
   CloudFrontDistributionId:
     Description: ID de la distribución para invalidaciones.
-    Value: !Ref FrontendDistribution
+    Value: !If [CreateFrontendHosting, !Ref FrontendDistribution, '']
 
   ApiBaseUrl:
     Description: Base URL de la API para VITE_AWS_API_URL.

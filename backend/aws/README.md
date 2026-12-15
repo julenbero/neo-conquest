@@ -33,6 +33,8 @@ sam deploy --guided   # stack neo-district-backend: API, ranking, Cognito y host
 
 El stack también crea el bucket del frontend y la distribución CloudFront. Tras el primer despliegue, pública el build con:
 
+> Si CloudFront devuelve *Your account must be verified before you can add new CloudFront resources*, abre un caso en AWS Support para verificar la cuenta o despliega primero sin hosting con `--parameter-overrides DeployFrontendHosting=false` y vuelve a desplegar con `true` tras la verificación.
+
 ```bash
 ./scripts/deploy-frontend.sh neo-district-backend <region>
 ```
