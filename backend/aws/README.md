@@ -24,10 +24,12 @@ Requisitos: AWS CLI configurado, SAM CLI y Node.js 20+.
 
 ```bash
 cd backend/aws
-npm install
+npm install   # obligatorio antes de sam build
 sam build
 sam deploy --guided   # stack neo-district-backend: API, ranking, Cognito y hosting
 ```
+
+> Nota: `esbuild` es una **dependencia regular** —no de desarrollo— porque el builder de SAM instala solo las dependencias de producción en su directorio temporal; si queda en `devDependencies`, `sam build` falla con *Cannot find esbuild*.
 
 El stack también crea el bucket del frontend y la distribución CloudFront. Tras el primer despliegue, pública el build con:
 

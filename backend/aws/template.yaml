@@ -13,6 +13,13 @@ Parameters:
     Default: neo-district-world
     Description: Nombre de la tabla DynamoDB con el estado de la partida.
 
+Globals:
+  Api:
+    Cors:
+      AllowOrigin: "'*'"
+      AllowHeaders: "'Authorization,Content-Type'"
+      AllowMethods: "'GET,POST,OPTIONS'"
+
 Resources:
   GameStateTable:
     Type: AWS::DynamoDB::Table
@@ -36,7 +43,6 @@ Resources:
         Sourcemap: true
         EntryPoints:
           - turnHandler.ts
-          - rankingHandler.ts
     Properties:
       FunctionName: neo-district-turn
       CodeUri: .
@@ -66,28 +72,16 @@ Resources:
           Properties:
             Path: /turn
             Method: post
-            Cors:
-              AllowOrigin: "'*'"
-              AllowHeaders: "'Authorization,Content-Type'"
-              AllowMethods: "'GET,POST,OPTIONS'"
         WorldStateApi:
           Type: Api
           Properties:
             Path: /world-state
             Method: get
-            Cors:
-              AllowOrigin: "'*'"
-              AllowHeaders: "'Authorization,Content-Type'"
-              AllowMethods: "'GET,POST,OPTIONS'"
         ConquestsApi:
           Type: Api
           Properties:
             Path: /conquests
             Method: post
-            Cors:
-              AllowOrigin: "'*'"
-              AllowHeaders: "'Authorization,Content-Type'"
-              AllowMethods: "'GET,POST,OPTIONS'"
 
   PlayersTable:
     Type: AWS::DynamoDB::Table
@@ -179,19 +173,11 @@ Resources:
           Properties:
             Path: /ranking
             Method: get
-            Cors:
-              AllowOrigin: "'*'"
-              AllowHeaders: "'Authorization,Content-Type'"
-              AllowMethods: "'GET,POST,OPTIONS'"
         ScoresApi:
           Type: Api
           Properties:
             Path: /scores
             Method: post
-            Cors:
-              AllowOrigin: "'*'"
-              AllowHeaders: "'Authorization,Content-Type'"
-              AllowMethods: "'GET,POST,OPTIONS'"
 
   FrontendBucket:
     Type: AWS::S3::Bucket
